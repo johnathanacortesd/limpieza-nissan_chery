@@ -701,6 +701,8 @@ _RE_SUFIJO_CORRECCION = re.compile(r'\s*-\s*correcci[oó]n\s*$', re.IGNORECASE)
 _ALIAS_MARCA = {
     # Clave normalizada (ver normalize_key) -> marca final.
     'general motors': 'Chevrolet',
+    # "JMC - General" es JMC (regla del 2026-11-30).
+    'jmc - general': 'JMC',
     'geely - nissan': 'Geely',
     'kia - nissan': 'Kia',
     'metrokia': 'Kia',
@@ -1038,6 +1040,12 @@ _ACCIDENTE_FUERTES = [
     # Incendios (regla del 2026-11-22: van a Accidentes, no a Orden público).
     r'incendios?', r'se incendi\w*', r'incendiad[oa]s?', r'conflagracion', r'calcinad[oa]s?',
     r'(?:quedo|quedaron|termino|terminaron|ardio|ardieron) en llamas',
+    # Hundimientos y socavones (regla del 2026-11-30: van a Accidentes).
+    # "Hundimiento" solo cuenta si es del terreno o la vía, para no tomar
+    # "hundimiento de las ventas" o "del mercado".
+    r'socavon(?:es)?',
+    r'hundimientos? (?:de|del|en) (?:la |el |una |un )?(?:banca|via|calzada|terreno|tierra|carretera|pavimento|suelo|puente|vehiculo|carro|bus|camion)',
+    r'se hundi\w* (?:la |el |una |un )?(?:banca|via|calzada|terreno|tierra|carretera|pavimento|suelo|puente|vehiculo|carro|bus|camion)',
 ]
 _ACCIDENTE_APOYO = [
     r'perdio la vida', r'perdieron la vida', r'(?:resulto|resultaron|quedo|quedaron) herid[oa]s?',
@@ -1046,10 +1054,10 @@ _ACCIDENTE_APOYO = [
     r'accidentad[oa]s?', r'fallece', r'fallecio',
     r'en llamas', r'bomberos', r'inundaci\w*', r'inundad[oa]s?', r'lluvias?',
     r'quebradas?', r'damnificad[oa]s?', r'afectaciones', r'danos materiales', r'emergencias?',
-    r'precipitaciones',
+    r'precipitaciones', r'hundimientos?', r'se hundio',
 ]
 _DELITO_FUERTES = [
-    r'robos?', r'roban', r'robaron', r'robad[oa]s?', r'hurtos?', r'hurtad[oa]s?', r'hurtaron',
+    r'robos?', r'roban', r'robaron', r'robar', r'robaba', r'robando', r'hurtar', r'hurtaba', r'hurtando', r'robad[oa]s?', r'hurtos?', r'hurtad[oa]s?', r'hurtaron',
     r'delitos?', r'delincuen\w*', r'ladron(?:es)?', r'atracos?', r'atracad\w*', r'asaltos?',
     r'asaltaron', r'fleteo', r'extorsion\w*', r'secuestr\w*', r'homicidios?', r'sicari\w*',
     r'bandas? (?:criminal(?:es)?|delincuencial(?:es)?)', r'receptacion', r'contrabando',
@@ -1151,8 +1159,19 @@ def es_accidente(titulo, resumen) -> bool:
     return _es_tema(titulo, resumen, _RE_ACC_F, _RE_ACC_A, min_fuertes=2, min_total=3)
 
 
+# Captura + robo en el resumen basta para Orden público (regla del
+# 2026-11-30, base Mazda: "Agentes de la Policía capturaron... a un hombre
+# sorprendido cuando intentaba hurtar una camioneta Mazda"). Antes solo
+# sumaba 2 palabras fuertes y el modelo la mandaba a Accidentes.
+_RE_CAPTURA = re.compile(r'\b(?:captur\w*|detenid[oa]s?|arrestad[oa]s?|aprehendid[oa]s?)\b')
+_RE_ROBO = re.compile(r'\b(?:rob(?:o|os|ar|aba|aban|ando|aron|ad[oa]s?)|hurt\w*|atrac\w*|asalt\w*)\b')
+
+
 def es_delito(titulo, resumen) -> bool:
-    return _es_tema(titulo, resumen, _RE_DEL_F, _RE_DEL_A, min_fuertes=4, min_total=6)
+    if _es_tema(titulo, resumen, _RE_DEL_F, _RE_DEL_A, min_fuertes=4, min_total=6):
+        return True
+    texto = _RE_NEUTRAS.sub(' ', _texto_plano(resumen))
+    return bool(_RE_CAPTURA.search(texto) and _RE_ROBO.search(texto))
 
 
 def menciona_juan_carlos_lopez(*textos) -> bool:
