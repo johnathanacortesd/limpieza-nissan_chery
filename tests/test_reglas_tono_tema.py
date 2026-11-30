@@ -563,6 +563,14 @@ class SorteosKiaCenterIncendiosTests(unittest.TestCase):
         out = aplicar(_df({"Título": "Incendio en un parqueadero de Bogotá consumió tres carros"}))
         self.assertEqual(self._valores(out), [("No aplica", "Accidentes", "-")])
 
+    def test_hundimientos_y_socavones_son_accidentes(self):
+        for t in ("Socavón en la avenida Boyacá se tragó un carro", "Hundimiento de la banca en la vía al Llano",
+                  "Se hundió la calzada en la carrera Séptima"):
+            self.assertTrue(es_accidente(t, ""), t)
+        self.assertFalse(es_accidente("El hundimiento de las ventas de carros en octubre", ""))
+        out = aplicar(_df({"Título": "Socavón en Bogotá dejó atrapada una camioneta"}))
+        self.assertEqual(self._valores(out), [("No aplica", "Accidentes", "-")])
+
     def test_riesgo_de_incendio_no_es_accidente(self):
         for t in ("Llamado a revisión por riesgo de incendio en la batería del Kona",
                   "El EV9 trae sistema contra incendios en la batería"):

@@ -701,6 +701,8 @@ _RE_SUFIJO_CORRECCION = re.compile(r'\s*-\s*correcci[oó]n\s*$', re.IGNORECASE)
 _ALIAS_MARCA = {
     # Clave normalizada (ver normalize_key) -> marca final.
     'general motors': 'Chevrolet',
+    # "JMC - General" es JMC (regla del 2026-11-30).
+    'jmc - general': 'JMC',
     'geely - nissan': 'Geely',
     'kia - nissan': 'Kia',
     'metrokia': 'Kia',
@@ -1038,6 +1040,12 @@ _ACCIDENTE_FUERTES = [
     # Incendios (regla del 2026-11-22: van a Accidentes, no a Orden público).
     r'incendios?', r'se incendi\w*', r'incendiad[oa]s?', r'conflagracion', r'calcinad[oa]s?',
     r'(?:quedo|quedaron|termino|terminaron|ardio|ardieron) en llamas',
+    # Hundimientos y socavones (regla del 2026-11-30: van a Accidentes).
+    # "Hundimiento" solo cuenta si es del terreno o la vía, para no tomar
+    # "hundimiento de las ventas" o "del mercado".
+    r'socavon(?:es)?',
+    r'hundimientos? (?:de|del|en) (?:la |el |una |un )?(?:banca|via|calzada|terreno|tierra|carretera|pavimento|suelo|puente|vehiculo|carro|bus|camion)',
+    r'se hundi\w* (?:la |el |una |un )?(?:banca|via|calzada|terreno|tierra|carretera|pavimento|suelo|puente|vehiculo|carro|bus|camion)',
 ]
 _ACCIDENTE_APOYO = [
     r'perdio la vida', r'perdieron la vida', r'(?:resulto|resultaron|quedo|quedaron) herid[oa]s?',
@@ -1046,7 +1054,7 @@ _ACCIDENTE_APOYO = [
     r'accidentad[oa]s?', r'fallece', r'fallecio',
     r'en llamas', r'bomberos', r'inundaci\w*', r'inundad[oa]s?', r'lluvias?',
     r'quebradas?', r'damnificad[oa]s?', r'afectaciones', r'danos materiales', r'emergencias?',
-    r'precipitaciones',
+    r'precipitaciones', r'hundimientos?', r'se hundio',
 ]
 _DELITO_FUERTES = [
     r'robos?', r'roban', r'robaron', r'robad[oa]s?', r'hurtos?', r'hurtad[oa]s?', r'hurtaron',
