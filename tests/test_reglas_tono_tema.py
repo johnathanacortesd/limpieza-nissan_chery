@@ -563,6 +563,14 @@ class SorteosKiaCenterIncendiosTests(unittest.TestCase):
         out = aplicar(_df({"Título": "Incendio en un parqueadero de Bogotá consumió tres carros"}))
         self.assertEqual(self._valores(out), [("No aplica", "Accidentes", "-")])
 
+    def test_captura_por_hurto_es_orden_publico(self):
+        res = ("Agentes de la Policía Nacional capturaron en el sector Juan Pablo II de Medellín a un hombre "
+               "sorprendido cuando intentaba hurtar una camioneta Mazda gris, quien argumentó haberse confundido "
+               "de vehículo Instituto Nacional de Medicina Legal y Ciencias Forenses")
+        for tit, r in ((res, ""), ("Capturado en Medellín", res), ("", res)):
+            out = aplicar(_df({"Título": tit, "Resumen - Aclaracion": r, "Menciones - Empresa": "Mazda"}))
+            self.assertEqual(self._valores(out), [("No aplica", "Orden público", "-")])
+
     def test_hundimientos_y_socavones_son_accidentes(self):
         for t in ("Socavón en la avenida Boyacá se tragó un carro", "Hundimiento de la banca en la vía al Llano",
                   "Se hundió la calzada en la carrera Séptima"):

@@ -1057,7 +1057,7 @@ _ACCIDENTE_APOYO = [
     r'precipitaciones', r'hundimientos?', r'se hundio',
 ]
 _DELITO_FUERTES = [
-    r'robos?', r'roban', r'robaron', r'robad[oa]s?', r'hurtos?', r'hurtad[oa]s?', r'hurtaron',
+    r'robos?', r'roban', r'robaron', r'robar', r'robaba', r'robando', r'hurtar', r'hurtaba', r'hurtando', r'robad[oa]s?', r'hurtos?', r'hurtad[oa]s?', r'hurtaron',
     r'delitos?', r'delincuen\w*', r'ladron(?:es)?', r'atracos?', r'atracad\w*', r'asaltos?',
     r'asaltaron', r'fleteo', r'extorsion\w*', r'secuestr\w*', r'homicidios?', r'sicari\w*',
     r'bandas? (?:criminal(?:es)?|delincuencial(?:es)?)', r'receptacion', r'contrabando',
@@ -1159,8 +1159,19 @@ def es_accidente(titulo, resumen) -> bool:
     return _es_tema(titulo, resumen, _RE_ACC_F, _RE_ACC_A, min_fuertes=2, min_total=3)
 
 
+# Captura + robo en el resumen basta para Orden público (regla del
+# 2026-11-30, base Mazda: "Agentes de la Policía capturaron... a un hombre
+# sorprendido cuando intentaba hurtar una camioneta Mazda"). Antes solo
+# sumaba 2 palabras fuertes y el modelo la mandaba a Accidentes.
+_RE_CAPTURA = re.compile(r'\b(?:captur\w*|detenid[oa]s?|arrestad[oa]s?|aprehendid[oa]s?)\b')
+_RE_ROBO = re.compile(r'\b(?:rob(?:o|os|ar|aba|aban|ando|aron|ad[oa]s?)|hurt\w*|atrac\w*|asalt\w*)\b')
+
+
 def es_delito(titulo, resumen) -> bool:
-    return _es_tema(titulo, resumen, _RE_DEL_F, _RE_DEL_A, min_fuertes=4, min_total=6)
+    if _es_tema(titulo, resumen, _RE_DEL_F, _RE_DEL_A, min_fuertes=4, min_total=6):
+        return True
+    texto = _RE_NEUTRAS.sub(' ', _texto_plano(resumen))
+    return bool(_RE_CAPTURA.search(texto) and _RE_ROBO.search(texto))
 
 
 def menciona_juan_carlos_lopez(*textos) -> bool:
