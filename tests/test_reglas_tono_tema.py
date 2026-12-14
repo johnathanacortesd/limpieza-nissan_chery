@@ -794,8 +794,11 @@ class ContenidoRelacionadoTests(unittest.TestCase):
         self.assertEqual(self._motivo("Metro de Bogotá", cuerpo), "lea")
 
     def test_vineta_y_titular_suelto(self):
+        # Viñetas de un boletín de titulares en internet: sí aplican (2026-12-14).
         cuerpo = "*Ministro lanzó duro mensaje.\n*Fuerte choque de un Tesla contra un muro en El Poblado.\n*Otra cosa."
-        self.assertEqual(self._motivo("Noticias del 9 de diciembre", cuerpo), "vineta")
+        self.assertIsNone(self._motivo("Noticias del 9 de diciembre", cuerpo))
+        cuerpo = "*Ministro lanzó duro mensaje.\n*Tesla de Elon Musk en apuros por la competencia de Suzuki en autos voladores\n*Otra cosa."
+        self.assertIsNone(self._motivo("Noticias del 12 de diciembre", cuerpo))
         cuerpo = ("Las pymes buscan talento en IA fuera del país.\n"
                   "SpaceX y Tesla frenan sus planes de fusión por desacuerdos en la valoración\n"
                   "La disposición a contratar en otros países aumenta.")
