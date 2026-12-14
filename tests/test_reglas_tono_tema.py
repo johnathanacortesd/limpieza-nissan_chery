@@ -701,3 +701,43 @@ class PremiosSeguridadAgresionesTests(unittest.TestCase):
 
     def test_diseno_agresivo_no_es_agresion(self):
         self.assertFalse(es_delito("Nuevo Nissan Frontier con diseño agresivo", ""))
+
+
+class ExtractoMarcaTests(unittest.TestCase):
+    """Regla del 2026-12-14: el resumen es lo que la nota dice de la marca de la fila."""
+
+    CUERPO = (
+        "Wall Street cerró la semana con alzas impulsadas por los semiconductores. El S&P 500 subió 1,2% "
+        "y el Nasdaq 2,1%, mientras los inversionistas esperaban el dato de inflación.\n"
+        "Broadcom saltó 8,7% el viernes por sus resultados trimestrales, Micron 6,6%, AMD 3,1% y Nvidia 1,6%. "
+        "Tesla perdió 14,97% en la semana, 12% de ellos el lunes, cuando se rompieron las conversaciones para "
+        "fusionarse con SpaceX por diferencias sobre la valoración. Warsh dijo esta semana que no sigue de "
+        "cerca la bolsa. El dólar se debilitó frente al euro. Los bonos del Tesoro a diez años bajaron al 4,1%. "
+        "El oro tocó máximos y la plata subió 3%. Analistas esperan volatilidad la próxima semana."
+    )
+
+    def test_toma_la_frase_de_la_marca_y_sus_vecinas(self):
+        ex = R["extracto_marca"](self.CUERPO, "Tesla")
+        self.assertTrue(ex.startswith("Broadcom saltó"), ex)
+        self.assertIn("Tesla perdió 14,97%", ex)
+        self.assertTrue(ex.endswith("no sigue de cerca la bolsa."), ex)
+        self.assertNotIn("Wall Street", ex)
+        self.assertNotIn("oro", ex)
+
+    def test_sin_mencion_o_texto_corto_queda_completo(self):
+        self.assertEqual(R["extracto_marca"](self.CUERPO, "Nissan"), self.CUERPO)
+        corto = "Tesla y Nissan bajaron en bolsa."
+        self.assertEqual(R["extracto_marca"](corto, "Tesla"), corto)
+        self.assertEqual(R["extracto_marca"](self.CUERPO, ""), self.CUERPO)
+
+    def test_alias_y_modelos(self):
+        cuerpo = self.CUERPO + " Por otra parte, el Tiggo 7 de Cherry llegó a Colombia con nuevo precio."
+        self.assertIn("Tiggo 7", R["extracto_marca"](cuerpo, "Chery"))
+        cuerpo = self.CUERPO + " Dinissan abrió una vitrina en Cali."
+        self.assertIn("Dinissan abrió", R["extracto_marca"](cuerpo, "Nissan"))
+
+    def test_transcripcion_larga_se_recorta_alrededor(self):
+        radio = "y en otras noticias " * 80 + "la marca Chery presentó el Tiggo 4 en Bogotá " + "y el clima " * 80
+        ex = R["extracto_marca"](radio, "Chery")
+        self.assertIn("Chery presentó el Tiggo 4", ex)
+        self.assertLess(len(ex), 800)

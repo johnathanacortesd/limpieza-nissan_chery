@@ -605,6 +605,9 @@ def read_and_normalize_dossier(wb_sheet, region_map, internet_map):
     cuerpo_col = 'CuerpoEs' if 'CuerpoEs' in df.columns else 'Resumen - Aclaracion'
     cuerpo_cleaned = df.get(cuerpo_col, pd.Series([''] * len(df))).astype(str).apply(clean_cuerpo)
     df['Resumen - Aclaracion'] = cuerpo_cleaned.apply(corregir_resumen)
+    # Texto completo, para armar luego el extracto de cada marca (ver
+    # aplicar_extracto_marca). No sale en el Excel.
+    df[COL_CUERPO] = cuerpo_cleaned
 
     # ── Links ──────────────────────────────────────────────────────────────────
     # Fuente para "Link Nota":
@@ -749,6 +752,20 @@ def apply_mention_map(df, mention_map):
             return _ALIAS_MARCA.get(normalize_key(candidata), candidata)
 
         df['Menciones - Empresa'] = df['Menciones - Empresa'].apply(_mapear)
+    return df
+
+def aplicar_extracto_marca(df):
+    """Resumen - Aclaracion = las frases de CuerpoEs que nombran la marca de la
+    fila (Menciones - Empresa), con la frase anterior y la siguiente. Va después
+    de expand_menciones y apply_mention_map: cada fila ya tiene una sola marca.
+    Ese extracto es lo que ven el modelo PKL y las reglas. Ver extracto_marca."""
+    if COL_CUERPO not in df.columns or 'Menciones - Empresa' not in df.columns:
+        return df
+    df = df.copy()
+    df['Resumen - Aclaracion'] = [
+        corregir_resumen(extracto_marca(cuerpo, marca)) if isinstance(cuerpo, str) and cuerpo.strip() else resumen
+        for cuerpo, marca, resumen in zip(df[COL_CUERPO], df['Menciones - Empresa'], df['Resumen - Aclaracion'])
+    ]
     return df
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -1606,6 +1623,89 @@ def detecta_vocero(marca, titulo, resumen, voceros=None) -> bool:
     return bool(_nombres_con_cargo(marca, titulo, resumen))
 
 
+# ── Extracto por marca ───────────────────────────────────────────────────────
+# Regla del usuario (2026-12-14): el Resumen - Aclaracion no es todo CuerpoEs,
+# sino lo que la nota dice de la marca de la fila. Una nota de bolsa que
+# habla de Broadcom, Micron y Nvidia y dice "Tesla perdió 14,97% en la
+# semana..." queda, en la fila de Tesla, con esa frase y sus vecinas; así el
+# modelo y las reglas analizan lo que toca a la marca y no el resto.
+#   - Se toman las frases que nombran la marca (sus nombres en el texto, ver
+#     _NOMBRES_MARCA_EN_TEXTO y _MENCIONES_EXTRA) más la anterior y la siguiente.
+#   - Una "frase" muy larga (transcripciones de radio o TV sin puntos) se corta
+#     a ~_VENTANA_CARACTERES alrededor de la mención.
+#   - Si el texto es corto o no nombra la marca, queda completo (así siguen
+#     funcionando "Chery sin mención" y "Nissan sin mención").
+COL_CUERPO = '_cuerpo_completo'
+_MENCIONES_EXTRA = {
+    'chery': ['cherry', 'tiggo', 'arrizo', 'omoda', 'jaecoo'],
+    'mercedes-benz': ['mercedes'],
+    'mercedes benz': ['mercedes'],
+}
+_MAX_CARACTERES_TEXTO_CORTO = 500
+_MAX_CARACTERES_EXTRACTO = 1800
+_VENTANA_CARACTERES = 350
+_RE_FIN_FRASE = re.compile(r'(?<=[.!?…])["”»\')]?\s+(?=["“«¿¡(]?[A-ZÁÉÍÓÚÑ0-9])|\s*\n+\s*')
+
+
+@lru_cache(maxsize=None)
+def _regex_mencion_marca(marca: str):
+    marca = _texto_plano(marca)
+    if not marca or marca in ('nan', 'none'):
+        return None
+    nombres = {marca, *_NOMBRES_MARCA_EN_TEXTO.get(marca, []), *_MENCIONES_EXTRA.get(marca, [])}
+    alt = '|'.join(re.sub(r'(?:\\ |\\-|-)+', '[- ]?', re.escape(n))
+                   for n in sorted(nombres, key=len, reverse=True))
+    return re.compile(r'\b(?:' + alt + r')\b')
+
+
+def _recortar(frase: str, patron) -> str:
+    """Ventana de ~_VENTANA_CARACTERES alrededor de la primera mención de una frase larga."""
+    if len(frase) <= 2 * _VENTANA_CARACTERES:
+        return frase
+    # Sin tildes letra por letra, para que las posiciones sigan valiendo.
+    plano = ''.join(unicodedata.normalize('NFKD', c)[:1] or c for c in frase).lower()
+    m = patron.search(plano)
+    centro = m.start() if m else 0
+    ini = max(0, centro - _VENTANA_CARACTERES)
+    fin = min(len(frase), centro + _VENTANA_CARACTERES)
+    if ini > 0:
+        ini = frase.find(' ', ini) + 1 or ini
+    if fin < len(frase):
+        corte = frase.rfind(' ', ini, fin)
+        fin = corte if corte > ini else fin
+    return frase[ini:fin].strip()
+
+
+def extracto_marca(cuerpo, marca) -> str:
+    """Frases del cuerpo que nombran la marca, con sus vecinas (ver arriba)."""
+    if not isinstance(cuerpo, str):
+        return cuerpo
+    texto = cuerpo.strip()
+    patron = _regex_mencion_marca(str(marca or ''))
+    if patron is None or len(texto) <= _MAX_CARACTERES_TEXTO_CORTO:
+        return texto
+    frases = [f.strip() for f in _RE_FIN_FRASE.split(texto) if f and f.strip()]
+    con_marca = [i for i, f in enumerate(frases) if patron.search(_texto_plano(f))]
+    if not con_marca:
+        return texto
+    elegidas = sorted({j for i in con_marca for j in (i - 1, i, i + 1) if 0 <= j < len(frases)})
+    partes, total = [], 0
+    for j in elegidas:
+        if j in con_marca:
+            frase = _recortar(frases[j], patron)
+        elif len(frases[j]) > 2 * _VENTANA_CARACTERES:
+            continue  # vecina larguísima (sin la marca): no aporta, se salta
+        else:
+            frase = frases[j]
+        if total and total + len(frase) > _MAX_CARACTERES_EXTRACTO:
+            break
+        if frase and frase[-1] not in '.!?…:;':
+            frase += '.'
+        partes.append(frase)
+        total += len(frase) + 1
+    return ' '.join(partes) or texto
+
+
 # ── Chery sin mención ────────────────────────────────────────────────────────
 # Regla del usuario (2026-11-22): si la fila es de Chery y el Resumen -
 # Aclaracion no nombra a Chery, la nota es en realidad de Changan / Deepal
@@ -1973,6 +2073,7 @@ if start_clicked and files_loaded:
 
             progress_bar.progress(35, text="Paso 4 / 7 — Aplicando mapeos de menciones...")
             df = apply_mention_map(df, mention_map)
+            df = aplicar_extracto_marca(df)
 
             # 4. Duplicados
             progress_bar.progress(45, text="Paso 4b / 7 — Detectando duplicados de forma optimizada...")
