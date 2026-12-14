@@ -1,7 +1,8 @@
 import streamlit as st
 import pandas as pd
 from openpyxl import Workbook
-from openpyxl.styles import Font, Alignment
+from openpyxl.styles import Font, Alignment, PatternFill
+from openpyxl.comments import Comment
 from excel_io import load_dossier_workbook
 import datetime
 import io
@@ -1751,6 +1752,82 @@ def extracto_marca(cuerpo, marca, voceros=None) -> str:
     return ' '.join(partes) or texto
 
 
+# ── Posible contenido relacionado ────────────────────────────────────────────
+# Regla del usuario (2026-12-14): se pinta la celda Tono de las notas donde
+# la marca solo aparece en contenido de OTRA noticia, para revisarlas a mano.
+# No cambia Tono, Tema ni Subtema. Si la marca está en el título, no se marca.
+# Motivos (la marca, en TODAS sus líneas del cuerpo, cae en alguno):
+#   - "Lea también", "Le puede interesar", "Relacionado", "Valora te
+#     recomienda"... en la misma línea (antes de la marca) o en la línea de arriba.
+#   - Viñeta de titulares ("*Fuerte choque de un Tesla...", "• ...").
+#   - Titular suelto: línea corta, de 5 palabras o más, sin punto final
+#     ("SpaceX y Tesla frenan sus planes de fusión..." en una nota de empleo).
+#   - O el título es de un boletín ("Titulares", "Noticias del 9 de...",
+#     "Última hora", "60 Segundos", "El Run Run").
+COL_RELACIONADO = '_posible_relacionado'
+_RE_MARCADOR_RELACIONADO = re.compile(
+    r'(?:^|\b)(?:(?:lea|lee|leer|vea|mire|mira) (?:tambien|ademas|mas)|(?:tambien )?(?:le|te) (?:puede|podria) interesar'
+    r'|(?:noticias?|articulos?|contenidos?|notas?) relacionad[oa]s?|relacionad[oa]s?\s*:|^relacionad[oa]s?\b'
+    r'|articulo relacionado|te recomendamos|te recomienda|recomendad[oa]s?\s*:|^recomendad[oa]s?$|ultimas noticias'
+    r'|mas noticias|lo mas leido|siga leyendo|en otras noticias|otras noticias)')
+_RE_TITULO_BOLETIN = re.compile(
+    r'\b(?:titulares|noticias del \d|noticias de (?:hoy|la semana|este)|resumen de noticias|60 segundos|ultima hora'
+    r'|boletin|run run|noticias en breve|mas importantes del dia)\b')
+_RE_VINETA_TITULAR = re.compile(r'^\s*[*•►▪●]')
+_RE_FIN_DE_FRASE = re.compile(r'[.:;!?"»”)]\s*$')
+_MOTIVOS_RELACIONADO = {
+    'lea': 'marca solo en "Lea también" / "Relacionado"',
+    'vineta': 'marca solo en una viñeta de titulares',
+    'titular': 'marca solo en un titular suelto de otra noticia',
+    'boletin': 'boletín de titulares y la marca no está en el título',
+}
+
+
+def posible_contenido_relacionado(titulo, cuerpo, marca):
+    """Motivo (ver _MOTIVOS_RELACIONADO) si la marca solo sale en contenido de otra noticia; si no, None."""
+    patron = _regex_mencion_marca(str(marca or ''))
+    if patron is None or not isinstance(cuerpo, str) or not cuerpo.strip():
+        return None
+    titulo = _texto_plano(titulo)
+    if patron.search(titulo):
+        return None
+    lineas = [_texto_plano(l) for l in re.split(r'\n+', cuerpo) if l.strip()]
+    motivos = []
+    for k, linea in enumerate(lineas):
+        marca_en_linea = patron.search(linea)
+        if not marca_en_linea:
+            continue
+        anterior = lineas[k - 1] if k else ''
+        marcador_antes = any(m.end() <= marca_en_linea.start() and marca_en_linea.start() - m.end() < 220
+                             for m in _RE_MARCADOR_RELACIONADO.finditer(linea))
+        if marcador_antes or (len(anterior) < 60 and _RE_MARCADOR_RELACIONADO.search(anterior)):
+            motivos.append('lea')
+        elif _RE_VINETA_TITULAR.match(linea):
+            motivos.append('vineta')
+        elif len(linea) < 160 and len(linea.split()) >= 5 and not _RE_FIN_DE_FRASE.search(linea):
+            motivos.append('titular')
+        else:
+            motivos.append(None)
+    if motivos and all(motivos):
+        return motivos[0]
+    if motivos and _RE_TITULO_BOLETIN.search(titulo):
+        return 'boletin'
+    return None
+
+
+def marcar_contenido_relacionado(df):
+    """Columna interna COL_RELACIONADO con el motivo (texto) o '' para cada fila no duplicada."""
+    df = df.copy()
+    cuerpos = df[COL_CUERPO] if COL_CUERPO in df.columns else df.get('Resumen - Aclaracion', pd.Series('', index=df.index))
+    no_dup = ~df['is_duplicate'] if 'is_duplicate' in df.columns else pd.Series(True, index=df.index)
+    df[COL_RELACIONADO] = [
+        _MOTIVOS_RELACIONADO.get(posible_contenido_relacionado(t, c, m), '') if nd else ''
+        for t, c, m, nd in zip(df.get('Título', pd.Series('', index=df.index)), cuerpos,
+                               df.get('Menciones - Empresa', pd.Series('', index=df.index)), no_dup)
+    ]
+    return df
+
+
 # ── Chery sin mención ────────────────────────────────────────────────────────
 # Regla del usuario (2026-11-22): si la fila es de Chery y el Resumen -
 # Aclaracion no nombra a Chery, la nota es en realidad de Changan / Deepal
@@ -1880,7 +1957,13 @@ def to_excel(df):
     for i, col_name in enumerate(cols, start=1):
         ws.cell(row=1, column=i).font = font_header
 
-    for _, row in df_out.iterrows():
+    # Tono en naranja claro = posible contenido relacionado (ver
+    # marcar_contenido_relacionado); el comentario de la celda dice el motivo.
+    fill_relacionado = PatternFill(fill_type='solid', start_color='F8CBAD', end_color='F8CBAD')
+    col_tono = cols.index('Tono') + 1 if 'Tono' in cols else None
+    motivos = df[COL_RELACIONADO] if COL_RELACIONADO in df.columns else pd.Series('', index=df.index)
+
+    for idx, row in df_out.iterrows():
         out_row = []
         link_map = {}
 
@@ -1913,6 +1996,11 @@ def to_excel(df):
 
         ws.append(out_row)
         cur_row = ws.max_row
+        motivo = motivos.get(idx, '')
+        if col_tono and isinstance(motivo, str) and motivo:
+            celda = ws.cell(row=cur_row, column=col_tono)
+            celda.fill = fill_relacionado
+            celda.comment = Comment(f'Posible contenido relacionado: {motivo}.', 'Procesador')
 
         # Aplicar formatos numéricos, de fecha y estilos específicos de celda sin alterar el valor nativo
         for ci, col_name in enumerate(cols, start=1):
@@ -2131,6 +2219,8 @@ if start_clicked and files_loaded:
             # 5. Inteligencia Artificial
             df = classify_with_pkl(df, sentiment_pipeline, topic_pipeline, final_topic_map, progress_bar)
             df = aplicar_reglas_tono_tema(df, final_topic_map, voceros_extra)
+            df = marcar_contenido_relacionado(df)
+            relacionados_count = int((df[COL_RELACIONADO] != '').sum())
             voceros_descubiertos = df.attrs.get('voceros_descubiertos', {})
 
             # 6. Salida
@@ -2158,7 +2248,7 @@ if start_clicked and files_loaded:
                 <div class="icon">⚡</div>
                 <div class="text">
                     <strong>{label} — Proceso finalizado correctamente</strong>
-                    <span>{total:,} filas · {unique_count:,} únicas · {dups_count:,} duplicadas</span>
+                    <span>{total:,} filas · {unique_count:,} únicas · {dups_count:,} duplicadas · {relacionados_count:,} con Tono en naranja (posible contenido relacionado)</span>
                 </div>
             </div>
             """, unsafe_allow_html=True)

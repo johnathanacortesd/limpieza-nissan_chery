@@ -779,3 +779,31 @@ class ExtractoMarcaTests(unittest.TestCase):
         self.assertTrue(detecta_vocero("zeekr", "", ex))
         # Sin voceros no hay prioridad: la cita queda fuera del tope de caracteres.
         self.assertNotIn("José Luis Porras", R["extracto_marca"](cuerpo, "Zeekr"))
+
+
+class ContenidoRelacionadoTests(unittest.TestCase):
+    """Regla del 2026-12-14: Tono en naranja si la marca solo sale en contenido de otra noticia."""
+
+    def _motivo(self, titulo, cuerpo, marca="Tesla"):
+        return R["posible_contenido_relacionado"](titulo, cuerpo, marca)
+
+    def test_lea_tambien_y_relacionado(self):
+        cuerpo = "Cuatro ladrones fueron capturados en Fontibón.\nRELACIONADO\nDenuncian robo a un Tesla en La Macarena\nLa Policía sigue."
+        self.assertEqual(self._motivo("Así cayeron cuatro ladrones en Fontibón", cuerpo), "lea")
+        cuerpo = "El metro avanza. Lea también: Tesla rebaja el precio de sus carros en Colombia. La obra sigue."
+        self.assertEqual(self._motivo("Metro de Bogotá", cuerpo), "lea")
+
+    def test_vineta_y_titular_suelto(self):
+        cuerpo = "*Ministro lanzó duro mensaje.\n*Fuerte choque de un Tesla contra un muro en El Poblado.\n*Otra cosa."
+        self.assertEqual(self._motivo("Noticias del 9 de diciembre", cuerpo), "vineta")
+        cuerpo = ("Las pymes buscan talento en IA fuera del país.\n"
+                  "SpaceX y Tesla frenan sus planes de fusión por desacuerdos en la valoración\n"
+                  "La disposición a contratar en otros países aumenta.")
+        self.assertEqual(self._motivo("Pymes en Colombia enfrentan dificultades", cuerpo), "titular")
+
+    def test_nota_de_la_marca_no_se_marca(self):
+        cuerpo = "Tesla perdió 14,97% en la semana, cuando se rompieron las conversaciones con SpaceX."
+        self.assertIsNone(self._motivo("Resumen Económico de la Semana", cuerpo))
+        self.assertIsNone(self._motivo("Tesla rebaja precios", "Lea también: Tesla rebaja el precio de sus carros"))
+        cuerpo = "La marca presentó su SUV.\nLea también: Tesla rebaja precios\nTesla dijo que venderá 10.000 carros en Colombia este año."
+        self.assertIsNone(self._motivo("Nueva SUV eléctrica", cuerpo))
