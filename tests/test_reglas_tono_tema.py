@@ -807,3 +807,8 @@ class ContenidoRelacionadoTests(unittest.TestCase):
         self.assertIsNone(self._motivo("Tesla rebaja precios", "Lea también: Tesla rebaja el precio de sus carros"))
         cuerpo = "La marca presentó su SUV.\nLea también: Tesla rebaja precios\nTesla dijo que venderá 10.000 carros en Colombia este año."
         self.assertIsNone(self._motivo("Nueva SUV eléctrica", cuerpo))
+
+    def test_pie_de_foto_no_se_marca(self):
+        # Nota 62450625 (14 dic. 2026): pie de foto al final, sí aplica.
+        cuerpo = "El cristal fijo de la ventanilla trasera tiene una razón.\nKia Seltos 1.6 T-GDi 180 CV Drive, prueba"
+        self.assertIsNone(self._motivo("El pequeño cristal fijo de la ventanilla", cuerpo, "Kia"))

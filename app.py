@@ -1761,8 +1761,10 @@ def extracto_marca(cuerpo, marca, voceros=None) -> str:
 #     recomienda"... en la misma línea (antes de la marca) o solo, como
 #     rótulo, en la línea de arriba.
 #   - Viñeta de titulares ("*Fuerte choque de un Tesla...", "• ...").
-#   - Titular suelto: línea corta, de 5 palabras o más, sin punto final
-#     ("SpaceX y Tesla frenan sus planes de fusión..." en una nota de empleo).
+#   - Titular suelto: línea de menos de 160 caracteres y 10 palabras o más,
+#     sin punto final ("SpaceX y Tesla frenan sus planes de fusión..." en una
+#     nota de empleo). Con menos palabras suele ser un pie de foto y sí aplica
+#     ("Kia Seltos 1.6 T-GDi 180 CV Drive, prueba", nota 62450625).
 #   - O el título es de un boletín ("Titulares", "Noticias del 9 de...",
 #     "Última hora", "60 Segundos", "El Run Run").
 COL_RELACIONADO = '_posible_relacionado'
@@ -1807,7 +1809,7 @@ def posible_contenido_relacionado(titulo, cuerpo, marca):
             motivos.append('lea')
         elif _RE_VINETA_TITULAR.match(linea):
             motivos.append('vineta')
-        elif len(linea) < 160 and len(linea.split()) >= 5 and not _RE_FIN_DE_FRASE.search(linea):
+        elif len(linea) < 160 and len(linea.split()) >= 10 and not _RE_FIN_DE_FRASE.search(linea):
             motivos.append('titular')
         else:
             motivos.append(None)
