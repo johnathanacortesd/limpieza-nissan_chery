@@ -8,18 +8,22 @@ import unittest
 from pathlib import Path
 
 _APP = Path(__file__).resolve().parent.parent / "app.py"
-_NOMBRES = {"convert_html_entities", "corregir_resumen"}
+_NOMBRES = {"convert_html_entities", "corregir_resumen", "clean_title_for_output", "resumen_desde_titulo"}
 
 
 def _cargar():
     tree = ast.parse(_APP.read_text(encoding="utf-8"))
     nodos = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in _NOMBRES]
     ns = {"re": re, "html": html}
+    for n in tree.body:  # constantes que usan las funciones
+        if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "_RE_HASHTAGS_FINALES" for t in n.targets):
+            nodos.insert(0, n)
     exec(compile(ast.Module(body=nodos, type_ignores=[]), str(_APP), "exec"), ns)
-    return ns["corregir_resumen"]
+    return ns
 
 
-corregir_resumen = _cargar()
+_NS = _cargar()
+corregir_resumen, resumen_desde_titulo = _NS["corregir_resumen"], _NS["resumen_desde_titulo"]
 
 
 class CorregirResumenTests(unittest.TestCase):
@@ -51,3 +55,13 @@ class CorregirResumenTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ResumenDesdeTituloTests(unittest.TestCase):
+    def test_nota_sin_cuerpo_usa_el_titulo_sin_hashtags(self):
+        # Nota 62496850 (video de MSN sin CuerpoEs ni resumen), 14 dic. 2026.
+        t = "El secreto de la Toyota Sienna 2027 #Novedades #Toyota"
+        self.assertEqual(corregir_resumen(resumen_desde_titulo(t)), "El secreto de la Toyota Sienna 2027.")
+
+    def test_titulo_solo_hashtags(self):
+        self.assertEqual(resumen_desde_titulo("#Toyota #Sienna"), "Toyota Sienna")
