@@ -1760,29 +1760,23 @@ def extracto_marca(cuerpo, marca, voceros=None) -> str:
 #   - "Lea también", "Le puede interesar", "Relacionado", "Valora te
 #     recomienda"... en la misma línea (antes de la marca) o solo, como
 #     rótulo, en la línea de arriba.
-#   - Viñeta de titulares ("*Fuerte choque de un Tesla...", "• ...").
 #   - Titular suelto: línea de menos de 160 caracteres y 10 palabras o más,
 #     sin punto final ("SpaceX y Tesla frenan sus planes de fusión..." en una
 #     nota de empleo). Con menos palabras suele ser un pie de foto y sí aplica
 #     ("Kia Seltos 1.6 T-GDi 180 CV Drive, prueba", nota 62450625).
-#   - O el título es de un boletín ("Titulares", "Noticias del 9 de...",
-#     "Última hora", "60 Segundos", "El Run Run").
+# Los boletines de titulares sí aplican, aunque la marca no esté en el título:
+# los de radio y televisión no se marcan nunca, y en internet una viñeta de
+# titulares ("*Fuerte choque de un Tesla...") no es motivo (regla del 2026-12-14).
 COL_RELACIONADO = '_posible_relacionado'
 _RE_MARCADOR_RELACIONADO = re.compile(
     r'(?:^|\b)(?:(?:lea|lee|leer|vea|mire|mira) (?:tambien|ademas|mas)|(?:tambien )?(?:le|te) (?:puede|podria) interesar'
     r'|(?:noticias?|articulos?|contenidos?|notas?) relacionad[oa]s?|relacionad[oa]s?\s*:|^relacionad[oa]s?\b'
     r'|articulo relacionado|te recomendamos|te recomienda|recomendad[oa]s?\s*:|^recomendad[oa]s?$|ultimas noticias'
     r'|mas noticias|lo mas leido|siga leyendo|en otras noticias|otras noticias)')
-_RE_TITULO_BOLETIN = re.compile(
-    r'\b(?:titulares|noticias del \d|noticias de (?:hoy|la semana|este)|resumen de noticias|60 segundos|ultima hora'
-    r'|boletin|run run|noticias en breve|mas importantes del dia)\b')
-_RE_VINETA_TITULAR = re.compile(r'^\s*[*•►▪●]')
 _RE_FIN_DE_FRASE = re.compile(r'[.:;!?"»”)]\s*$')
 _MOTIVOS_RELACIONADO = {
     'lea': 'marca solo en "Lea también" / "Relacionado"',
-    'vineta': 'marca solo en una viñeta de titulares',
     'titular': 'marca solo en un titular suelto de otra noticia',
-    'boletin': 'boletín de titulares y la marca no está en el título',
 }
 
 
@@ -1807,16 +1801,13 @@ def posible_contenido_relacionado(titulo, cuerpo, marca):
         solo_rotulo = bool(_RE_MARCADOR_RELACIONADO.search(anterior)) and not _RE_MARCADOR_RELACIONADO.sub('', anterior).strip(' :.-|>»')
         if marcador_antes or solo_rotulo:
             motivos.append('lea')
-        elif _RE_VINETA_TITULAR.match(linea):
-            motivos.append('vineta')
-        elif len(linea) < 160 and len(linea.split()) >= 10 and not _RE_FIN_DE_FRASE.search(linea):
+        elif (len(linea) < 160 and len(linea.split()) >= 10 and not _RE_FIN_DE_FRASE.search(linea)
+              and not re.match(r'\s*[*•►▪●]', linea)):
             motivos.append('titular')
         else:
             motivos.append(None)
     if motivos and all(motivos):
         return motivos[0]
-    if motivos and _RE_TITULO_BOLETIN.search(titulo):
-        return 'boletin'
     return None
 
 
@@ -1825,6 +1816,8 @@ def marcar_contenido_relacionado(df):
     df = df.copy()
     cuerpos = df[COL_CUERPO] if COL_CUERPO in df.columns else df.get('Resumen - Aclaracion', pd.Series('', index=df.index))
     no_dup = ~df['is_duplicate'] if 'is_duplicate' in df.columns else pd.Series(True, index=df.index)
+    if 'Tipo de Medio' in df.columns:
+        no_dup &= ~df['Tipo de Medio'].isin(['Radio', 'Televisión'])
     df[COL_RELACIONADO] = [
         _MOTIVOS_RELACIONADO.get(posible_contenido_relacionado(t, c, m), '') if nd else ''
         for t, c, m, nd in zip(df.get('Título', pd.Series('', index=df.index)), cuerpos,
