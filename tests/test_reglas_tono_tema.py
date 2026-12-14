@@ -812,3 +812,13 @@ class ContenidoRelacionadoTests(unittest.TestCase):
         # Nota 62450625 (14 dic. 2026): pie de foto al final, sí aplica.
         cuerpo = "El cristal fijo de la ventanilla trasera tiene una razón.\nKia Seltos 1.6 T-GDi 180 CV Drive, prueba"
         self.assertIsNone(self._motivo("El pequeño cristal fijo de la ventanilla", cuerpo, "Kia"))
+
+    def test_boletin_y_radio_tv_no_se_marcan(self):
+        # Regla del 2026-12-14: un boletín de titulares sin la marca en el título sí aplica.
+        cuerpo = "Hoy en titulares: Tesla y SpaceX cancelan su fusión, según fuentes de la compañía."
+        self.assertIsNone(self._motivo("Noticias 60 Segundos FM", cuerpo))
+        df = pd.DataFrame([{"Título": "Titulares", "Menciones - Empresa": "Tesla", "is_duplicate": False,
+                            "Tipo de Medio": medio, R["COL_CUERPO"]:
+                            "Rescatado un niño en Bogotá.\n12.Falleció conductora de vehículo eléctrico Tesla en accidente en el barrio El Poblado\n13.Bucaramanga clasificó."}
+                           for medio in ("Radio", "Televisión", "Internet")])
+        self.assertEqual(list(R["marcar_contenido_relacionado"](df)[R["COL_RELACIONADO"]] != ""), [False, False, True])

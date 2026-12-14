@@ -1765,24 +1765,21 @@ def extracto_marca(cuerpo, marca, voceros=None) -> str:
 #     sin punto final ("SpaceX y Tesla frenan sus planes de fusión..." en una
 #     nota de empleo). Con menos palabras suele ser un pie de foto y sí aplica
 #     ("Kia Seltos 1.6 T-GDi 180 CV Drive, prueba", nota 62450625).
-#   - O el título es de un boletín ("Titulares", "Noticias del 9 de...",
-#     "Última hora", "60 Segundos", "El Run Run").
+# Radio y televisión no se marcan: sus titulares sí aplican, aunque la marca
+# no esté en el título (regla del 2026-12-14; antes un boletín de titulares
+# sin la marca en el título se marcaba).
 COL_RELACIONADO = '_posible_relacionado'
 _RE_MARCADOR_RELACIONADO = re.compile(
     r'(?:^|\b)(?:(?:lea|lee|leer|vea|mire|mira) (?:tambien|ademas|mas)|(?:tambien )?(?:le|te) (?:puede|podria) interesar'
     r'|(?:noticias?|articulos?|contenidos?|notas?) relacionad[oa]s?|relacionad[oa]s?\s*:|^relacionad[oa]s?\b'
     r'|articulo relacionado|te recomendamos|te recomienda|recomendad[oa]s?\s*:|^recomendad[oa]s?$|ultimas noticias'
     r'|mas noticias|lo mas leido|siga leyendo|en otras noticias|otras noticias)')
-_RE_TITULO_BOLETIN = re.compile(
-    r'\b(?:titulares|noticias del \d|noticias de (?:hoy|la semana|este)|resumen de noticias|60 segundos|ultima hora'
-    r'|boletin|run run|noticias en breve|mas importantes del dia)\b')
 _RE_VINETA_TITULAR = re.compile(r'^\s*[*•►▪●]')
 _RE_FIN_DE_FRASE = re.compile(r'[.:;!?"»”)]\s*$')
 _MOTIVOS_RELACIONADO = {
     'lea': 'marca solo en "Lea también" / "Relacionado"',
     'vineta': 'marca solo en una viñeta de titulares',
     'titular': 'marca solo en un titular suelto de otra noticia',
-    'boletin': 'boletín de titulares y la marca no está en el título',
 }
 
 
@@ -1815,8 +1812,6 @@ def posible_contenido_relacionado(titulo, cuerpo, marca):
             motivos.append(None)
     if motivos and all(motivos):
         return motivos[0]
-    if motivos and _RE_TITULO_BOLETIN.search(titulo):
-        return 'boletin'
     return None
 
 
@@ -1825,6 +1820,8 @@ def marcar_contenido_relacionado(df):
     df = df.copy()
     cuerpos = df[COL_CUERPO] if COL_CUERPO in df.columns else df.get('Resumen - Aclaracion', pd.Series('', index=df.index))
     no_dup = ~df['is_duplicate'] if 'is_duplicate' in df.columns else pd.Series(True, index=df.index)
+    if 'Tipo de Medio' in df.columns:
+        no_dup &= ~df['Tipo de Medio'].isin(['Radio', 'Televisión'])
     df[COL_RELACIONADO] = [
         _MOTIVOS_RELACIONADO.get(posible_contenido_relacionado(t, c, m), '') if nd else ''
         for t, c, m, nd in zip(df.get('Título', pd.Series('', index=df.index)), cuerpos,
