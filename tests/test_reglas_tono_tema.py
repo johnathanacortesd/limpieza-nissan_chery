@@ -825,3 +825,31 @@ class ContenidoRelacionadoTests(unittest.TestCase):
                             "Rescatado un niño en Bogotá.\n12.Falleció conductora de vehículo eléctrico Tesla en accidente en el barrio El Poblado\n13.Bucaramanga clasificó."}
                            for medio in ("Radio", "Televisión", "Internet")])
         self.assertEqual(list(R["marcar_contenido_relacionado"](df)[R["COL_RELACIONADO"]] != ""), [False, False, True])
+
+
+class ComparacionMarcasTests(unittest.TestCase):
+    """Regla del 2026-12-14: en una comparación, Positivo para la que gana y Neutro para la que pierde."""
+
+    def test_titulo_hyundai_supera_a_nissan(self):
+        tit = "Hyundai Ioniq 5 supera en maletero a Nissan Ariya"
+        out = aplicar(_df({"Título": tit, "Menciones - Empresa": "Hyundai", "Tono": "Neutro"},
+                          {"Título": tit, "Menciones - Empresa": "Nissan", "Tono": "Negativo"}))
+        self.assertEqual(list(out["Tono"]), ["Positivo", "Neutro"])
+        self.assertEqual(list(out[SUB]), ["Electrificación", "Electrificación"])  # Tema y Subtema no cambian
+
+    def test_pasiva_y_quedar_por_debajo(self):
+        tc = R["tono_comparacion"]
+        self.assertEqual(tc("Nissan", "Nissan Ariya es superado por el Hyundai Ioniq 5", ""), "Neutro")
+        self.assertEqual(tc("Toyota", "Toyota queda por debajo de BYD en ventas", ""), "Neutro")
+        self.assertEqual(tc("BYD", "Toyota queda por debajo de BYD en ventas", ""), "Positivo")
+        self.assertEqual(tc("Volvo", "Xpeng GX supera la marca de desnivel del Volvo XC70", ""), "Neutro")
+
+    def test_sin_otra_marca_no_es_comparacion(self):
+        tc = R["tono_comparacion"]
+        self.assertIsNone(tc("Hyundai", "Hyundai supera las expectativas de ventas en Colombia", ""))
+        self.assertIsNone(tc("Kia", "Kia Sportage vs. Nissan Qashqai: cuál es mejor", ""))
+
+    def test_no_aplica_no_se_toca(self):
+        tit = "Choque: un Hyundai supera en velocidad a un Nissan y deja dos heridos"
+        out = aplicar(_df({"Título": tit, "Menciones - Empresa": "Nissan"}))
+        self.assertEqual(out["Tono"].iloc[0], "No aplica")
