@@ -741,3 +741,30 @@ class ExtractoMarcaTests(unittest.TestCase):
         ex = R["extracto_marca"](radio, "Chery")
         self.assertIn("Chery presentó el Tiggo 4", ex)
         self.assertLess(len(ex), 800)
+
+    def test_extracto_con_accidente_o_crimen_sigue_en_su_tema(self):
+        # Casos de la base Competencia del 14 dic. 2026, ya recortados al extracto de la marca.
+        self.assertTrue(es_accidente("Identificaron a la mujer que murió tras chocar en un Tesla", ""))
+        self.assertTrue(es_accidente("Médica veterinaria falleció tras estrellarse en su Tesla", ""))
+        self.assertTrue(es_accidente("Identificaron a la mujer", (
+            "La veterinaria, de 33 años, perdió el control del vehículo Tesla y terminó chocando contra un muro, "
+            "un poste y un árbol en El Poblado, donde murió.")))
+        self.assertTrue(es_accidente("Noticias del 9 de diciembre", (
+            "Fuerte choque de un Tesla contra un muro en El Poblado de Medellín dejó una persona muerta.")))
+        self.assertTrue(es_delito("Sábado de triple muerte", (
+            "El crimen se registró hacia las 11:13 p.m. La víctima descendió de un Kia Picanto gris y un hombre "
+            "bajó del mismo vehículo y le disparó por la espalda. La mujer registraba anotaciones por estafa.")))
+
+    def test_biografia_con_grave_accidente_no_es_accidente(self):
+        self.assertFalse(es_accidente("Un hombre en casa: qué pasó con sus actores", (
+            "Desde 1993, tras un grave accidente automovilístico en Francia, su carrera como actor se limitó. "
+            "Murió de cáncer en 2025.")))
+
+    def test_nota_economica_larga_no_es_orden_publico_para_tesla(self):
+        relleno = " ".join(f"El indicador {i} subió en la semana según los analistas." for i in range(40))
+        cuerpo = (relleno + " Dos detenidos por el hurto de un banco en Ohio. " + relleno
+                  + " Tesla perdió 14,97% en la semana, cuando se rompieron las conversaciones con SpaceX. " + relleno)
+        ex = R["extracto_marca"](cuerpo, "Tesla")
+        self.assertIn("Tesla perdió", ex)
+        self.assertFalse(es_delito("Resumen Económico de la Semana", ex))
+        self.assertTrue(es_delito("Resumen Económico de la Semana", cuerpo))  # con el texto completo sí caía

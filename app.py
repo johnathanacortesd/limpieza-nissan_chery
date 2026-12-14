@@ -1045,6 +1045,11 @@ _ACCIDENTE_FUERTES = [
     r'atropell\w*', r'arrollad[oa]s?', r'arrollo', r'se estrell\w*', r'estrello',
     r'(?:rodo|cayo|cayeron|rodaron) (?:a|por) un (?:abismo|precipicio)', r'tragedia vial',
     r'piques? ilegal(?:es)?',
+    # Verbos que faltaban (base Competencia, 14 dic. 2026: "murió tras perder
+    # el control y estrellar el vehículo Tesla"; "terminó chocando contra un muro").
+    r'estrell(?:ar|arse|aron|ado|ada|ados|adas|andose)', r'choc(?:ar|ando|ado|ada)',
+    r'(?:fuerte|grave|aparatoso|violento|tragico|terrible) (?:choque|colision)',
+    r'perdi\w* el control (?:del|de su|de la) (?:vehiculo|carro|automovil|camioneta|moto|motocicleta|bus|camion|tesla)',
     # Siniestros sin la palabra "vial" (base Competencia, 22 nov. 2026: "un
     # motociclista sufrió un grave siniestro... invadiera el carril").
     r'(?:grave|aparatoso|tragico|fatal|terrible|fuerte) siniestro|sufri\w* un siniestro',
@@ -1087,6 +1092,7 @@ _DELITO_FUERTES = [
     r'(?:hombres|sujetos|grupos?|delincuentes) armad[oa]s', r'gaula', r'masacre', r'amenazas? de muerte', r'capturad[oa]s?', r'capturaron',
     # Agresiones y riñas (regla del 2026-12-14: "Investigan brutal agresión
     # contra motociclista tras incidente de tránsito" es Orden público).
+    r'crimen(?:es)?', r'le dispar(?:o|aron)', r'disparos', r'punalad\w*',
     r'agresion(?:es)?', r'agredid[oa]s?', r'agredi(?:o|eron)', r'golpizas?', r'rinas?',
     r'apunalad[oa]s?', r'acuchillad[oa]s?', r'brutal ataque',
 ]
@@ -1207,7 +1213,7 @@ _RE_ROBO = re.compile(r'\b(?:rob(?:o|os|ar|aba|aban|ando|aron|ad[oa]s?)|hurt\w*|
 
 
 def es_delito(titulo, resumen) -> bool:
-    if _es_tema(titulo, resumen, _RE_DEL_F, _RE_DEL_A, min_fuertes=4, min_total=6):
+    if _es_tema(titulo, resumen, _RE_DEL_F, _RE_DEL_A, min_fuertes=3, min_total=4):
         return True
     texto = _RE_NEUTRAS.sub(' ', _texto_plano(resumen))
     return bool(_RE_CAPTURA.search(texto) and _RE_ROBO.search(texto))
