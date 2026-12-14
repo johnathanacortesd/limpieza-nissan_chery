@@ -853,3 +853,55 @@ class ComparacionMarcasTests(unittest.TestCase):
         tit = "Choque: un Hyundai supera en velocidad a un Nissan y deja dos heridos"
         out = aplicar(_df({"Título": tit, "Menciones - Empresa": "Nissan"}))
         self.assertEqual(out["Tono"].iloc[0], "No aplica")
+
+
+class BaseRevisada7al13DicTests(unittest.TestCase):
+    """Lo aprendido de la base revisada del 7 al 13 de diciembre de 2026."""
+
+    def _valores(self, out):
+        return [tuple(r) for r in out[["Tono", "Tema", SUB]].values]
+
+    def test_menciones_que_no_son_la_marca(self):
+        casos = [
+            ("MG", "Dos menores intoxicados con fósforo blanco",
+             "La dosis letal es de un miligramo por kilo, y estos productos traen hasta 20, 40, 60 u 80 mg.", "Miligramos"),
+            ("MG", "Balance de la noche de velitas", "El mayor general Juan Pérez, comandante de la Policía, entregó el balance.",
+             "Mayor General"),
+            ("Volvo", "'Un hombre en casa': qué pasó con sus actores",
+             "Tras un grave accidente su carrera se limitó y se volvó en la escritura.", "Volvó"),
+            ("Tesla", "Nikola Tesla - TuRa Harksheide", "Este encuentro no fue visitado por ningún otro usuario.", "Nikola Tesla"),
+        ]
+        for marca, tit, res, tema in casos:
+            out = aplicar(_df({"Título": tit, "Resumen - Aclaracion": res, "Menciones - Empresa": marca}))
+            self.assertEqual(self._valores(out), [("No aplica", tema, "-")], tema)
+
+    def test_la_marca_de_verdad_no_cae(self):
+        self.assertIsNone(R["tema_no_es_la_marca"]("MG", "MG ZS EV llega a Colombia", "El carro tiene 400 km de autonomía."))
+        self.assertIsNone(R["tema_no_es_la_marca"]("Volvo", "Volvo XC60 2027", "Volvo volvió a vender más en Colombia."))
+        self.assertIsNone(R["tema_no_es_la_marca"]("Tesla", "20 disputas legendarias",
+                                                   "Westinghouse licenció patentes del inventor Nikola Tesla."))
+
+    def test_orden_publico_ataque_y_carro_bomba(self):
+        for tit in ("Joven atacado con un destornillador en la cabeza en Lebrija",
+                    "Falsa alarma por sospecha de carro bomba obliga a evacuar un hotel"):
+            self.assertTrue(es_delito(tit, ""), tit)
+
+    def test_accidente_en_la_frase_de_la_marca(self):
+        res = ("Rescatado en Bogotá un niño. 12.Falleció conductora de vehículo eléctrico Tesla en accidente en "
+               "el barrio El Poblado. 13.Bucaramanga se clasificó a la final.")
+        out = aplicar(_df({"Título": "Titulares", "Resumen - Aclaracion": res, "Menciones - Empresa": "Tesla"}))
+        self.assertEqual(self._valores(out), [("No aplica", "Accidentes", "-")])
+        self.assertFalse(R["accidente_en_frase_de_marca"]("Volvo", "Volvo busca reducir los heridos en accidentes."))
+
+    def test_relacionado_no_va_a_accidentes(self):
+        cuerpo = ("La Policía busca al conductor de la buseta.\nLEA TAMBIÉN\n"
+                  "Grave accidente de un Tesla en Medellín deja una mujer muerta y un hombre herido\nEl caso sigue.")
+        out = aplicar(_df({"Título": "Presidente de Fenalco habló sobre el salario mínimo", "Resumen - Aclaracion": cuerpo,
+                           "Menciones - Empresa": "Tesla", "Tipo de Medio": "Internet", R["COL_CUERPO"]: cuerpo}))
+        self.assertNotEqual(out["Tono"].iloc[0], "No aplica")
+
+    def test_nissan_en_radio_es_activacion(self):
+        out = aplicar(_df({"Título": "Leemos las opiniones de los oyentes", "Menciones - Empresa": "Nissan",
+                           "Tipo de Medio": "Radio", "Tono": "Neutro", "Tema": "Indefinido", SUB: "Deportes"}),
+                      {"Activaciones locales de marca": "Indefinido"})
+        self.assertEqual(self._valores(out), [("Positivo", "Indefinido", "Activaciones locales de marca")])
