@@ -389,6 +389,25 @@ def corregir_resumen(text):
         text += '.'
     return text
 
+def _texto_o_vacio(valor) -> str:
+    """Celda como texto; vacía si es None, NaN o los textos 'None' / 'nan'."""
+    if valor is None or (isinstance(valor, float) and np.isnan(valor)):
+        return ''
+    texto = str(valor)
+    return '' if texto.strip().lower() in ('none', 'nan') else texto
+
+
+_RE_HASHTAGS_FINALES = re.compile(r'(?:\s*#\w+)+\s*$')
+
+
+def resumen_desde_titulo(titulo) -> str:
+    """Resumen de respaldo para una nota sin cuerpo: el título sin los hashtags
+    del final ("El secreto de la Toyota Sienna 2027 #Novedades #Toyota")."""
+    titulo = clean_title_for_output(titulo)
+    sin_hashtags = _RE_HASHTAGS_FINALES.sub('', titulo).strip()
+    return sin_hashtags or titulo.replace('#', '').strip()
+
+
 def clean_cuerpo(text):
     if not isinstance(text, str) or not text.strip():
         return text
@@ -603,7 +622,15 @@ def read_and_normalize_dossier(wb_sheet, region_map, internet_map):
 
     # ── Resumen ────────────────────────────────────────────────────────────────
     cuerpo_col = 'CuerpoEs' if 'CuerpoEs' in df.columns else 'Resumen - Aclaracion'
-    cuerpo_cleaned = df.get(cuerpo_col, pd.Series([''] * len(df))).astype(str).apply(clean_cuerpo)
+    cuerpo_cleaned = df.get(cuerpo_col, pd.Series([''] * len(df))).apply(_texto_o_vacio).apply(clean_cuerpo)
+    # Ninguna nota queda sin resumen (regla del usuario, 2026-12-14: la
+    # 62496850, un video de MSN, venía sin CuerpoEs ni resumen). Si CuerpoEs
+    # está vacío se usa el Resumen - Aclaracion de origen y, si tampoco hay,
+    # el título sin hashtags.
+    if cuerpo_col != 'Resumen - Aclaracion' and 'Resumen - Aclaracion' in df.columns:
+        resumen_origen = df['Resumen - Aclaracion'].apply(_texto_o_vacio).apply(clean_cuerpo)
+        cuerpo_cleaned = cuerpo_cleaned.where(cuerpo_cleaned.str.strip() != '', resumen_origen)
+    cuerpo_cleaned = cuerpo_cleaned.where(cuerpo_cleaned.str.strip() != '', df['Título'].apply(resumen_desde_titulo))
     df['Resumen - Aclaracion'] = cuerpo_cleaned.apply(corregir_resumen)
     # Texto completo, para armar luego el extracto de cada marca (ver
     # aplicar_extracto_marca). No sale en el Excel.
