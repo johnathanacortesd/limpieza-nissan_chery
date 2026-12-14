@@ -1045,6 +1045,9 @@ def classify_with_pkl(df, sentiment_pipeline, topic_pipeline, final_topic_map, p
 #      vocero; "representante", "jefe", "líder" y los plurales solo con nombre)
 #        -> Subtema "Proyecciones - Balances" y su Tema según Mapa_Temas
 #           (Indefinido); el Tono del PKL se conserva. Ver detecta_vocero().
+#   7. Comparación entre marcas en el título o el resumen ("Hyundai Ioniq 5
+#      supera a Nissan Ariya") -> solo el Tono: Positivo para la que gana,
+#      Neutro para la que pierde. Ver tono_comparacion.
 #   6. El modelo PKL predijo "Proyecciones - Balances" pero no hay vocero de
 #      la marca (regla del 2026-11-22: "Autofinanciera... según su
 #      vicepresidente" no es Proyecciones de Chevrolet)
@@ -1825,6 +1828,61 @@ def marcar_contenido_relacionado(df):
     return df
 
 
+# ── Comparaciones entre marcas ───────────────────────────────────────────────
+# Regla del usuario (2026-12-14): "Hyundai Ioniq 5 supera en maletero a
+# Nissan Ariya" es Positivo para Hyundai (la que gana) y Neutro para Nissan
+# (la que pierde). Solo cambia el Tono; Tema y Subtema se conservan, y no se
+# toca una fila en "No aplica". Se mira el título y, si ahí no hay
+# comparación, las frases del resumen que nombran la marca de la fila.
+# Cuenta solo si al otro lado del verbo hay otra marca o modelo conocido
+# ("Hyundai supera las expectativas" no es comparación).
+_VERBO_GANA = (r'(?:supera|superan|supero|superaron|aventaja|aventajan|aventajo|(?:le |les )?gana|ganan|gano|vence|vencen|vencio'
+               r'|derrota|derroto|bate|baten|batio|destrona|destrono|desbanca|desbanco|deja atras|dejo atras|se impone|se impuso'
+               r'|(?:es|son|fue|resulto) (?:mejor|mejores|superior|superiores) (?:que|a)|(?:gana|gano) (?:\w+ ){0,2}(?:frente a|sobre))')
+_VERBO_PIERDE = (r'(?:(?:es|son|fue|fueron|resulta|resulto) (?:superad|vencid|derrotad|aventajad|desbancad|destronad)[oa]s?'
+                 r'|pierde (?:\w+ ){0,2}(?:frente a|ante|contra)|perdio (?:\w+ ){0,2}(?:frente a|ante|contra)|cae ante|cayo ante'
+                 r'|(?:queda|quedo|esta) (?:por debajo de|detras de)|(?:es|son|fue) (?:peor|peores|inferior|inferiores) (?:que|a))')
+_RE_COMPARACION = re.compile(r'\b(?:(?P<pierde>' + _VERBO_PIERDE + r')|(?P<gana>' + _VERBO_GANA + r'))\b')
+
+
+@lru_cache(maxsize=None)
+def _regex_otras_marcas() -> re.Pattern:
+    nombres = sorted(_alias_todas_las_marcas() | _MODELOS, key=len, reverse=True)
+    return re.compile(r'\b(?:' + '|'.join(re.escape(n) for n in nombres) + r')\b')
+
+
+def _lado_en_comparacion(marca, frase):
+    """'gana', 'pierde' o None para la marca de la fila en una frase ya sin tildes."""
+    propia = _regex_mencion_marca(marca)
+    if propia is None:
+        return None
+    for m in _RE_COMPARACION.finditer(frase):
+        izq = re.split(r'[,;:|]', frase[:m.start()])[-1]
+        der = re.split(r'[,;:.|]', frase[m.end():])[0]
+        der = ' '.join(der.split()[:12])
+        sin_propia_izq, sin_propia_der = propia.sub(' ', izq), propia.sub(' ', der)
+        en_izq, en_der = bool(propia.search(izq)), bool(propia.search(der))
+        if en_izq == en_der:
+            continue
+        otro_lado = sin_propia_der if en_izq else sin_propia_izq
+        if not _regex_otras_marcas().search(otro_lado):
+            continue
+        sujeto_gana = m.group('gana') is not None
+        return 'gana' if en_izq == sujeto_gana else 'pierde'
+    return None
+
+
+def tono_comparacion(marca, titulo, resumen):
+    """'Positivo' si la marca de la fila gana la comparación, 'Neutro' si pierde; si no hay, None."""
+    marca = str(marca or '')
+    frases = [_texto_plano(titulo)] + [_texto_plano(f) for f in _RE_FIN_FRASE.split(str(resumen or '')) if f and f.strip()]
+    for frase in frases:
+        lado = _lado_en_comparacion(marca, frase)
+        if lado:
+            return 'Positivo' if lado == 'gana' else 'Neutro'
+    return None
+
+
 # ── Chery sin mención ────────────────────────────────────────────────────────
 # Regla del usuario (2026-11-22): si la fila es de Chery y el Resumen -
 # Aclaracion no nombra a Chery, la nota es en realidad de Changan / Deepal
@@ -1923,6 +1981,15 @@ def aplicar_reglas_tono_tema(df, final_topic_map=None, voceros_extra=None, descu
                 alternativo = 'Mención'
             valores = (fila.get('Tono'), (final_topic_map or {}).get(alternativo, 'Indefinido'), alternativo)
         df.loc[idx, ['Tono', 'Tema', SUBTEMA_COL]] = valores
+    # Comparaciones entre marcas: solo el Tono (ver tono_comparacion).
+    for idx in df.index[no_dup]:
+        if str(df.at[idx, 'Tono']).strip() in ('No aplica', 'Duplicada'):
+            continue
+        tono = tono_comparacion(df.at[idx, 'Menciones - Empresa'] if 'Menciones - Empresa' in df.columns else '',
+                                df.at[idx, 'Título'] if 'Título' in df.columns else '',
+                                df.at[idx, 'Resumen - Aclaracion'] if 'Resumen - Aclaracion' in df.columns else '')
+        if tono:
+            df.at[idx, 'Tono'] = tono
     df.attrs['voceros_descubiertos'] = descubiertos
     return df
 
