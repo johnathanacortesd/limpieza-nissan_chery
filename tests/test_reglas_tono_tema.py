@@ -701,3 +701,70 @@ class PremiosSeguridadAgresionesTests(unittest.TestCase):
 
     def test_diseno_agresivo_no_es_agresion(self):
         self.assertFalse(es_delito("Nuevo Nissan Frontier con diseño agresivo", ""))
+
+
+class ExtractoMarcaTests(unittest.TestCase):
+    """Regla del 2026-12-14: el resumen es lo que la nota dice de la marca de la fila."""
+
+    CUERPO = (
+        "Wall Street cerró la semana con alzas impulsadas por los semiconductores. El S&P 500 subió 1,2% "
+        "y el Nasdaq 2,1%, mientras los inversionistas esperaban el dato de inflación.\n"
+        "Broadcom saltó 8,7% el viernes por sus resultados trimestrales, Micron 6,6%, AMD 3,1% y Nvidia 1,6%. "
+        "Tesla perdió 14,97% en la semana, 12% de ellos el lunes, cuando se rompieron las conversaciones para "
+        "fusionarse con SpaceX por diferencias sobre la valoración. Warsh dijo esta semana que no sigue de "
+        "cerca la bolsa. El dólar se debilitó frente al euro. Los bonos del Tesoro a diez años bajaron al 4,1%. "
+        "El oro tocó máximos y la plata subió 3%. Analistas esperan volatilidad la próxima semana."
+    )
+
+    def test_toma_la_frase_de_la_marca_y_sus_vecinas(self):
+        ex = R["extracto_marca"](self.CUERPO, "Tesla")
+        self.assertTrue(ex.startswith("Broadcom saltó"), ex)
+        self.assertIn("Tesla perdió 14,97%", ex)
+        self.assertTrue(ex.endswith("no sigue de cerca la bolsa."), ex)
+        self.assertNotIn("Wall Street", ex)
+        self.assertNotIn("oro", ex)
+
+    def test_sin_mencion_o_texto_corto_queda_completo(self):
+        self.assertEqual(R["extracto_marca"](self.CUERPO, "Nissan"), self.CUERPO)
+        corto = "Tesla y Nissan bajaron en bolsa."
+        self.assertEqual(R["extracto_marca"](corto, "Tesla"), corto)
+        self.assertEqual(R["extracto_marca"](self.CUERPO, ""), self.CUERPO)
+
+    def test_alias_y_modelos(self):
+        cuerpo = self.CUERPO + " Por otra parte, el Tiggo 7 de Cherry llegó a Colombia con nuevo precio."
+        self.assertIn("Tiggo 7", R["extracto_marca"](cuerpo, "Chery"))
+        cuerpo = self.CUERPO + " Dinissan abrió una vitrina en Cali."
+        self.assertIn("Dinissan abrió", R["extracto_marca"](cuerpo, "Nissan"))
+
+    def test_transcripcion_larga_se_recorta_alrededor(self):
+        radio = "y en otras noticias " * 80 + "la marca Chery presentó el Tiggo 4 en Bogotá " + "y el clima " * 80
+        ex = R["extracto_marca"](radio, "Chery")
+        self.assertIn("Chery presentó el Tiggo 4", ex)
+        self.assertLess(len(ex), 800)
+
+    def test_extracto_con_accidente_o_crimen_sigue_en_su_tema(self):
+        # Casos de la base Competencia del 14 dic. 2026, ya recortados al extracto de la marca.
+        self.assertTrue(es_accidente("Identificaron a la mujer que murió tras chocar en un Tesla", ""))
+        self.assertTrue(es_accidente("Médica veterinaria falleció tras estrellarse en su Tesla", ""))
+        self.assertTrue(es_accidente("Identificaron a la mujer", (
+            "La veterinaria, de 33 años, perdió el control del vehículo Tesla y terminó chocando contra un muro, "
+            "un poste y un árbol en El Poblado, donde murió.")))
+        self.assertTrue(es_accidente("Noticias del 9 de diciembre", (
+            "Fuerte choque de un Tesla contra un muro en El Poblado de Medellín dejó una persona muerta.")))
+        self.assertTrue(es_delito("Sábado de triple muerte", (
+            "El crimen se registró hacia las 11:13 p.m. La víctima descendió de un Kia Picanto gris y un hombre "
+            "bajó del mismo vehículo y le disparó por la espalda. La mujer registraba anotaciones por estafa.")))
+
+    def test_biografia_con_grave_accidente_no_es_accidente(self):
+        self.assertFalse(es_accidente("Un hombre en casa: qué pasó con sus actores", (
+            "Desde 1993, tras un grave accidente automovilístico en Francia, su carrera como actor se limitó. "
+            "Murió de cáncer en 2025.")))
+
+    def test_nota_economica_larga_no_es_orden_publico_para_tesla(self):
+        relleno = " ".join(f"El indicador {i} subió en la semana según los analistas." for i in range(40))
+        cuerpo = (relleno + " Dos detenidos por el hurto de un banco en Ohio. " + relleno
+                  + " Tesla perdió 14,97% en la semana, cuando se rompieron las conversaciones con SpaceX. " + relleno)
+        ex = R["extracto_marca"](cuerpo, "Tesla")
+        self.assertIn("Tesla perdió", ex)
+        self.assertFalse(es_delito("Resumen Económico de la Semana", ex))
+        self.assertTrue(es_delito("Resumen Económico de la Semana", cuerpo))  # con el texto completo sí caía
