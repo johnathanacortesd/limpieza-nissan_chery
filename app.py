@@ -1045,6 +1045,13 @@ def classify_with_pkl(df, sentiment_pipeline, topic_pipeline, final_topic_map, p
 #      vocero; "representante", "jefe", "líder" y los plurales solo con nombre)
 #        -> Subtema "Proyecciones - Balances" y su Tema según Mapa_Temas
 #           (Indefinido); el Tono del PKL se conserva. Ver detecta_vocero().
+#   0c. La mención no es de la marca: MG como miligramos o Mayor General,
+#      "volvó" (errata de volvió) por Volvo, Nikola Tesla -> No aplica / el caso / -.
+#      Ver tema_no_es_la_marca.
+#   1b. Si la marca solo sale en contenido relacionado ("Lea también"), no se
+#      aplican Accidentes ni Orden público: el hecho es de la otra noticia.
+#   5b. Nissan en radio que el modelo manda a Deportes / Mención / Influencers
+#      -> Positivo / Activaciones locales de marca.
 #   7. Comparación entre marcas en el título o el resumen ("Hyundai Ioniq 5
 #      supera a Nissan Ariya") -> solo el Tono: Positivo para la que gana,
 #      Neutro para la que pierde. Ver tono_comparacion.
@@ -1124,6 +1131,10 @@ _DELITO_FUERTES = [
     # Agresiones y riñas (regla del 2026-12-14: "Investigan brutal agresión
     # contra motociclista tras incidente de tránsito" es Orden público).
     r'crimen(?:es)?', r'le dispar(?:o|aron)', r'disparos', r'punalad\w*',
+    # Base revisada del 7 al 13 dic. 2026: "Joven atacado con un destornillador",
+    # "Falsa alarma por sospecha de carro bomba".
+    r'atacad[oa]s? (?:con|a) (?:un |una )?(?:arma|cuchillo|machete|destornillador|navaja|piedra|palo|bate|bala|tiros|golpes)',
+    r'carros? bombas?', r'artefactos? explosivos?',
     r'agresion(?:es)?', r'agredid[oa]s?', r'agredi(?:o|eron)', r'golpizas?', r'rinas?',
     r'apunalad[oa]s?', r'acuchillad[oa]s?', r'brutal ataque',
 ]
@@ -1828,6 +1839,80 @@ def marcar_contenido_relacionado(df):
     return df
 
 
+# ── Lo aprendido de la base revisada del 7 al 13 de diciembre de 2026 ───────
+# Menciones que no son de la marca -> Tono "No aplica", Tema = el caso, Subtema "-":
+#   MG: "20, 40, 60 u 80 mg" (Miligramos) o el "MG" de Mayor General
+#   (policía o ejército), sin palabras de carros en la nota.
+#   Volvo: "se volvó en la escritura" (errata de "volvió") -> Volvó.
+#   Tesla: "Nikola Tesla" en el título (un equipo o lugar con su nombre) y
+#   ninguna otra mención de Tesla.
+_RE_PALABRAS_CARRO = re.compile(
+    r'\b(?:carros?|vehiculos?|autos?|automovil\w*|suv|camionetas?|electric[oa]s?|hibrid[oa]s?|motor|motores'
+    r'|concesionari\w*|modelos?|mg ?\d|zs|hs|cyberster|marvel|gasolina|autonomia|baterias?)\b')
+_RE_MILIGRAMOS = re.compile(r'\b(?:\d+(?:[.,]\d+)? ?mg|miligramos?)\b')
+_RE_MAYOR_GENERAL = re.compile(r'\b(?:mayor general|mg\.? (?:de la |del )?(?:policia|ejercito)|brigadier general)\b')
+_RE_MAYOR_GENERAL_ORIGINAL = re.compile(r'\bMG\.? [A-ZÁÉÍÓÚ][a-záéíóúñ]+')
+_RE_CONTEXTO_FUERZA = re.compile(r'\b(?:policia|ejercito|militar\w*|comandante|fuerza publica|armada|operativos?|uniformados?)\b')
+_RE_VOLVO_VERBO = re.compile(r'\b(?:(?:se|lo|la|le|me|nos|les|los|las|te) volvo|volvo a (?:\w+(?:ar|er|ir)))\b')
+_RE_VOLVO = re.compile(r'\bvolvo\b')
+_RE_NIKOLA_TESLA = re.compile(r'\bnikola tesla\b')
+_RE_TESLA = re.compile(r'\btesla\b')
+
+
+def tema_no_es_la_marca(marca, titulo, resumen):
+    """Tema de No aplica cuando la mención no es de la marca (ver arriba), o None."""
+    marca = _texto_plano(marca)
+    texto = _texto_plano(titulo) + ' . ' + _texto_plano(resumen)
+    if marca == 'mg' and not _RE_PALABRAS_CARRO.search(texto):
+        if _RE_MILIGRAMOS.search(texto):
+            return 'Miligramos'
+        original = f'{titulo or ""} . {resumen or ""}'
+        if _RE_MAYOR_GENERAL.search(texto) or (_RE_MAYOR_GENERAL_ORIGINAL.search(original)
+                                               and _RE_CONTEXTO_FUERZA.search(texto)):
+            return 'Mayor General'
+    if marca == 'volvo':
+        # Con tilde ("volvó") es la errata; sin tilde, solo si todas las veces es verbo.
+        if re.search(r'\bvolv[óÓ]\b', f'{titulo or ""} {resumen or ""}') and not _RE_PALABRAS_CARRO.search(texto):
+            return 'Volvó'
+        if _RE_VOLVO.search(texto) and not _RE_VOLVO.search(_RE_VOLVO_VERBO.sub(' ', texto)):
+            return 'Volvó'
+    # Nikola Tesla solo si está en el título ("Nikola Tesla - TuRa Harksheide"):
+    # una nota que lo nombra de pasada en el cuerpo se dejó como aplica en la
+    # base revisada ("20 disputas legendarias que acabaron en los tribunales").
+    if (marca == 'tesla' and _RE_NIKOLA_TESLA.search(_texto_plano(titulo))
+            and not _RE_TESLA.search(_RE_NIKOLA_TESLA.sub(' ', texto))):
+        return 'Nikola Tesla'
+    return None
+
+
+# Accidente en la frase que nombra la marca (base revisada del 7 al 13 dic.
+# 2026, radio "Titulares": "12.Falleció conductora de vehículo eléctrico Tesla
+# en accidente en el barrio El Poblado"): basta una palabra fuerte de
+# accidente y una muerte o un herido en esa misma frase.
+_RE_VICTIMA_ACCIDENTE = re.compile(
+    r'\b(?:fallecio|fallecieron|murio|murieron|perdio la vida|perdieron la vida|resulto herid[oa]|resultaron herid[oa]s'
+    r'|fallecid[oa]s?|dej\w* (?:\w+ ){0,3}(?:muert[oa]s?|herid[oa]s?|lesionad[oa]s?|fallecid[oa]s?))\b')
+
+
+def accidente_en_frase_de_marca(marca, resumen) -> bool:
+    patron = _regex_mencion_marca(str(marca or ''))
+    if patron is None or not isinstance(resumen, str):
+        return False
+    for frase in _RE_FIN_FRASE.split(resumen):
+        f = _RE_NEUTRAS.sub(' ', _texto_plano(frase))
+        if patron.search(f) and _RE_VICTIMA_ACCIDENTE.search(f) and any(p.search(f) for p in _RE_ACC_F):
+            return True
+    return False
+
+
+# Nissan en radio (base revisada del 7 al 13 dic. 2026): los segmentos que
+# patrocina en programas deportivos ("Leemos las opiniones de los oyentes",
+# "El juego del Bucaramanga") son Positivo / Activaciones locales de marca. Se
+# corrige cuando el modelo los manda a Deportes, Mención o Influencers.
+SUBTEMA_ACTIVACIONES = 'Activaciones locales de marca'
+_SUBTEMAS_A_ACTIVACIONES_NISSAN_RADIO = {'Deportes', 'Mención', 'Influencers - Aliados'}
+
+
 # ── Comparaciones entre marcas ───────────────────────────────────────────────
 # Regla del usuario (2026-12-14): "Hyundai Ioniq 5 supera en maletero a
 # Nissan Ariya" es Positivo para Hyundai (la que gana) y Neutro para Nissan
@@ -1946,13 +2031,24 @@ def aplicar_reglas_tono_tema(df, final_topic_map=None, voceros_extra=None, descu
         titulo, resumen = fila.get('Título', ''), fila.get('Resumen - Aclaracion', '')
         marca = str(fila.get('Menciones - Empresa', '') or '').strip().lower()
 
+        medio = str(fila.get('Tipo de Medio', '') or '')
+        # Si la marca solo sale en contenido relacionado ("Lea también"...), el
+        # accidente o el delito son de la otra noticia: no se aplican esas reglas
+        # (la fila queda en naranja para revisarla; ver marcar_contenido_relacionado).
+        cuerpo = fila.get(COL_CUERPO, resumen) if COL_CUERPO in df.columns else resumen
+        relacionado = (medio not in ('Radio', 'Televisión')
+                       and posible_contenido_relacionado(titulo, cuerpo, marca) is not None)
+        tema_otro = tema_no_es_la_marca(marca, titulo, resumen)
+
         if marca == 'kia' and menciona_kia_center(titulo, resumen):
             valores = ('No aplica', TEMA_KIA_CENTER, '-')
+        elif tema_otro:
+            valores = ('No aplica', tema_otro, '-')
         elif es_premio_seguridad(titulo, resumen):
             valores = ('Positivo', (final_topic_map or {}).get(SUBTEMA_PREMIOS, 'Human'), SUBTEMA_PREMIOS)
-        elif es_accidente(titulo, resumen):
+        elif not relacionado and (es_accidente(titulo, resumen) or accidente_en_frase_de_marca(marca, resumen)):
             valores = ('No aplica', 'Accidentes', '-')
-        elif es_delito(titulo, resumen):
+        elif not relacionado and es_delito(titulo, resumen):
             valores = ('No aplica', 'Orden público', '-')
         elif es_sorteo(titulo, resumen):
             valores = ('No aplica', TEMA_SORTEOS, '-')
@@ -1971,6 +2067,9 @@ def aplicar_reglas_tono_tema(df, final_topic_map=None, voceros_extra=None, descu
             valores = ('No aplica', tema_nissan_sin_mencion(titulo, resumen), '-')
         elif detecta_vocero(marca, titulo, resumen, voceros):
             valores = (fila.get('Tono'), tema_voceros, SUBTEMA_VOCEROS)
+        elif (marca == 'nissan' and medio == 'Radio'
+              and str(fila.get(SUBTEMA_COL, '')).strip() in _SUBTEMAS_A_ACTIVACIONES_NISSAN_RADIO):
+            valores = ('Positivo', (final_topic_map or {}).get(SUBTEMA_ACTIVACIONES, 'Indefinido'), SUBTEMA_ACTIVACIONES)
         else:
             valores = None
         if valores is None:
