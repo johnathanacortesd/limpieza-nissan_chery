@@ -781,7 +781,7 @@ def apply_mention_map(df, mention_map):
         df['Menciones - Empresa'] = df['Menciones - Empresa'].apply(_mapear)
     return df
 
-def aplicar_extracto_marca(df):
+def aplicar_extracto_marca(df, voceros_extra=None):
     """Resumen - Aclaracion = las frases de CuerpoEs que nombran la marca de la
     fila (Menciones - Empresa), con la frase anterior y la siguiente. Va después
     de expand_menciones y apply_mention_map: cada fila ya tiene una sola marca.
@@ -789,8 +789,9 @@ def aplicar_extracto_marca(df):
     if COL_CUERPO not in df.columns or 'Menciones - Empresa' not in df.columns:
         return df
     df = df.copy()
+    voceros = preparar_voceros(voceros_extra)
     df['Resumen - Aclaracion'] = [
-        corregir_resumen(extracto_marca(cuerpo, marca)) if isinstance(cuerpo, str) and cuerpo.strip() else resumen
+        corregir_resumen(extracto_marca(cuerpo, marca, voceros)) if isinstance(cuerpo, str) and cuerpo.strip() else resumen
         for cuerpo, marca, resumen in zip(df[COL_CUERPO], df['Menciones - Empresa'], df['Resumen - Aclaracion'])
     ]
     return df
@@ -1709,8 +1710,13 @@ def _recortar(frase: str, patron) -> str:
     return frase[ini:fin].strip()
 
 
-def extracto_marca(cuerpo, marca) -> str:
-    """Frases del cuerpo que nombran la marca, con sus vecinas (ver arriba)."""
+def extracto_marca(cuerpo, marca, voceros=None) -> str:
+    """Frases del cuerpo que nombran la marca, con sus vecinas (ver arriba).
+
+    Con voceros (ver preparar_voceros), las frases donde habla una persona de
+    la marca (detecta_vocero) van primero, con su anterior y su siguiente
+    (regla del 2026-12-14: en la 62489841 la cita de José Luis Porras, Brand
+    Manager de Zeekr en Colombia, quedaba al final del extracto)."""
     if not isinstance(cuerpo, str):
         return cuerpo
     texto = cuerpo.strip()
@@ -1719,12 +1725,18 @@ def extracto_marca(cuerpo, marca) -> str:
         return texto
     frases = [f.strip() for f in _RE_FIN_FRASE.split(texto) if f and f.strip()]
     con_marca = [i for i, f in enumerate(frases) if patron.search(_texto_plano(f))]
-    if not con_marca:
+    con_persona = []
+    if voceros is not None:
+        con_persona = [i for i, f in enumerate(frases) if detecta_vocero(marca, '', f, voceros)]
+    if not con_marca and not con_persona:
         return texto
-    elegidas = sorted({j for i in con_marca for j in (i - 1, i, i + 1) if 0 <= j < len(frases)})
+    vecinas = lambda centros: sorted({j for i in centros for j in (i - 1, i, i + 1) if 0 <= j < len(frases)})
+    de_persona = vecinas(con_persona)
+    elegidas = de_persona + [j for j in vecinas(con_marca) if j not in de_persona]
+    centrales = set(con_marca) | set(con_persona)
     partes, total = [], 0
     for j in elegidas:
-        if j in con_marca:
+        if j in centrales:
             frase = _recortar(frases[j], patron)
         elif len(frases[j]) > 2 * _VENTANA_CARACTERES:
             continue  # vecina larguísima (sin la marca): no aporta, se salta
@@ -1732,7 +1744,7 @@ def extracto_marca(cuerpo, marca) -> str:
             frase = frases[j]
         if total and total + len(frase) > _MAX_CARACTERES_EXTRACTO:
             break
-        if frase and frase[-1] not in '.!?…:;':
+        if frase and frase[-1] not in '.!?…:;»"”':
             frase += '.'
         partes.append(frase)
         total += len(frase) + 1
@@ -2106,7 +2118,11 @@ if start_clicked and files_loaded:
 
             progress_bar.progress(35, text="Paso 4 / 7 — Aplicando mapeos de menciones...")
             df = apply_mention_map(df, mention_map)
-            df = aplicar_extracto_marca(df)
+            try:
+                voceros_extra = load_voceros_from_sheets()
+            except Exception:
+                voceros_extra = {}
+            df = aplicar_extracto_marca(df, voceros_extra)
 
             # 4. Duplicados
             progress_bar.progress(45, text="Paso 4b / 7 — Detectando duplicados de forma optimizada...")
@@ -2114,10 +2130,6 @@ if start_clicked and files_loaded:
 
             # 5. Inteligencia Artificial
             df = classify_with_pkl(df, sentiment_pipeline, topic_pipeline, final_topic_map, progress_bar)
-            try:
-                voceros_extra = load_voceros_from_sheets()
-            except Exception:
-                voceros_extra = {}
             df = aplicar_reglas_tono_tema(df, final_topic_map, voceros_extra)
             voceros_descubiertos = df.attrs.get('voceros_descubiertos', {})
 
