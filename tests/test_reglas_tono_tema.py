@@ -664,3 +664,40 @@ class AliasMarcaTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PremiosSeguridadAgresionesTests(unittest.TestCase):
+    """Reglas del 2026-12-14."""
+
+    def _valores(self, out):
+        return [tuple(r) for r in out[["Tono", "Tema", SUB]].values]
+
+    def test_calificacion_ncap_alta_es_premio(self):
+        res = ("Euro NCAP evaluó 12 vehículos en protección de ocupantes y usuarios vulnerables de la vía; "
+               "en las pruebas de impacto los autos protegieron a los pasajeros tras un choque frontal "
+               "y un accidente lateral.")
+        for tit, r in (("Euro NCAP calificó con 5 estrellas de seguridad a 12 vehículos", ""),
+                       ("Euro NCAP calificó con 5 estrellas de seguridad a 12 vehículos", res),
+                       ("Nissan Kicks logra cinco estrellas en Latin NCAP", ""),
+                       ("Resultados de seguridad", "El Chery Tiggo 8 obtuvo la máxima calificación de Euro NCAP.")):
+            out = aplicar(_df({"Título": tit, "Resumen - Aclaracion": r, "Tono": "No aplica",
+                               "Tema": "Accidentes", SUB: "-"}),
+                          {"Premios y Reconocimientos": "Human"})
+            self.assertEqual(self._valores(out), [("Positivo", "Human", "Premios y Reconocimientos")], tit)
+
+    def test_ncap_con_nota_baja_no_es_premio(self):
+        self.assertFalse(R["es_premio_seguridad"]("Latin NCAP: cero estrellas para el sedán", ""))
+        self.assertFalse(R["es_premio_seguridad"]("Nissan Kicks recibe 5 estrellas de sus clientes", ""))
+
+    def test_agresion_es_orden_publico(self):
+        for tit in ("Investigan brutal agresión contra motociclista tras incidente de tránsito en el occidente de Bogotá",
+                    "Conductor fue agredido por un motociclista en la Calle 80",
+                    "Riña tras choque simple terminó con un herido"):
+            out = aplicar(_df({"Título": tit}))
+            self.assertIn(self._valores(out)[0][1], ("Orden público", "Accidentes"), tit)
+        out = aplicar(_df({"Título": "Investigan brutal agresión contra motociclista tras incidente de tránsito "
+                                     "en el occidente de Bogotá"}))
+        self.assertEqual(self._valores(out), [("No aplica", "Orden público", "-")])
+
+    def test_diseno_agresivo_no_es_agresion(self):
+        self.assertFalse(es_delito("Nuevo Nissan Frontier con diseño agresivo", ""))

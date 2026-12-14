@@ -976,9 +976,11 @@ def classify_with_pkl(df, sentiment_pipeline, topic_pipeline, final_topic_map, p
 # reemplazan lo que dio el modelo PKL. Orden de prioridad:
 #   0. Menciones - Empresa Kia y la nota nombra el "Kia Center" (arena de
 #      Orlando) -> Tono "No aplica", Tema "Kia Center", Subtema "-".
+#   0b. Calificación alta de seguridad (Latin/Euro NCAP, IIHS: 4-5 estrellas)
+#        -> Tono "Positivo", Tema "Human", Subtema "Premios y Reconocimientos".
 #   1. Accidente (de tránsito, choque, volcamiento, atropello, incendio,
 #      emergencia natural...) -> Tono "No aplica", Tema "Accidentes", Subtema "-".
-#   2. Robo / hurto / atentado / delito
+#   2. Robo / hurto / atentado / agresión / delito
 #        -> Tono "No aplica", Tema "Orden público", Subtema "-".
 #   2b. Sorteo / lotería / concurso (Baloto, rifas...)
 #        -> Tono "No aplica", Tema "Sorteos", Subtema "-".
@@ -1066,6 +1068,10 @@ _DELITO_FUERTES = [
     r'desaparecid[oa]s?', r'desaparicion(?:es)?', r'atentados?', r'asesinat\w*', r'asesin[oa]s?',
     r'balead[oa]s?', r'balacera', r'sin vida', r'tras las rejas', r'ataque armado',
     r'(?:hombres|sujetos|grupos?|delincuentes) armad[oa]s', r'gaula', r'masacre', r'amenazas? de muerte', r'capturad[oa]s?', r'capturaron',
+    # Agresiones y riñas (regla del 2026-12-14: "Investigan brutal agresión
+    # contra motociclista tras incidente de tránsito" es Orden público).
+    r'agresion(?:es)?', r'agredid[oa]s?', r'agredi(?:o|eron)', r'golpizas?', r'rinas?',
+    r'apunalad[oa]s?', r'acuchillad[oa]s?', r'brutal ataque',
 ]
 _DELITO_APOYO = [
     r'captura', r'desmantel\w*', r'policia', r'fiscalia', r'carcel', r'prision',
@@ -1119,6 +1125,22 @@ TEMA_KIA_CENTER = 'Kia Center'
 
 def menciona_kia_center(*textos) -> bool:
     return any(_RE_KIA_CENTER.search(_texto_plano(t)) for t in textos)
+
+
+# Calificaciones de seguridad (regla del 2026-12-14: "Euro NCAP calificó con
+# 5 estrellas de seguridad a 12 vehículos" no es Accidentes): Latin/Euro NCAP,
+# IIHS... con 4 o 5 estrellas o máxima nota -> Positivo / Human / Premios y
+# Reconocimientos. Una nota de 0 a 3 estrellas no entra aquí.
+SUBTEMA_PREMIOS = 'Premios y Reconocimientos'
+_RE_ENTE_SEGURIDAD = re.compile(r'\b(?:(?:latin|euro|asean|china|global|bharat|a|k|j)? ?ncap|iihs|top safety pick)\b')
+_RE_NOTA_ALTA = re.compile(
+    r'\b(?:(?:5|cinco|4|cuatro) estrellas|(?:maxima|mejor|perfecta) (?:calificacion|puntuacion|nota)'
+    r'|top safety pick)\b')
+
+
+def es_premio_seguridad(titulo, resumen) -> bool:
+    texto = _texto_plano(titulo) + ' . ' + _texto_plano(resumen)
+    return bool(_RE_ENTE_SEGURIDAD.search(texto) and _RE_NOTA_ALTA.search(texto))
 
 
 _MARCAS_JCL_NO_APLICA = {'nissan', 'chery'}
@@ -1649,6 +1671,8 @@ def aplicar_reglas_tono_tema(df, final_topic_map=None, voceros_extra=None, descu
 
         if marca == 'kia' and menciona_kia_center(titulo, resumen):
             valores = ('No aplica', TEMA_KIA_CENTER, '-')
+        elif es_premio_seguridad(titulo, resumen):
+            valores = ('Positivo', (final_topic_map or {}).get(SUBTEMA_PREMIOS, 'Human'), SUBTEMA_PREMIOS)
         elif es_accidente(titulo, resumen):
             valores = ('No aplica', 'Accidentes', '-')
         elif es_delito(titulo, resumen):
