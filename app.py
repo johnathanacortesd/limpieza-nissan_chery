@@ -1758,7 +1758,8 @@ def extracto_marca(cuerpo, marca, voceros=None) -> str:
 # No cambia Tono, Tema ni Subtema. Si la marca está en el título, no se marca.
 # Motivos (la marca, en TODAS sus líneas del cuerpo, cae en alguno):
 #   - "Lea también", "Le puede interesar", "Relacionado", "Valora te
-#     recomienda"... en la misma línea (antes de la marca) o en la línea de arriba.
+#     recomienda"... en la misma línea (antes de la marca) o solo, como
+#     rótulo, en la línea de arriba.
 #   - Viñeta de titulares ("*Fuerte choque de un Tesla...", "• ...").
 #   - Titular suelto: línea corta, de 5 palabras o más, sin punto final
 #     ("SpaceX y Tesla frenan sus planes de fusión..." en una nota de empleo).
@@ -1800,7 +1801,9 @@ def posible_contenido_relacionado(titulo, cuerpo, marca):
         anterior = lineas[k - 1] if k else ''
         marcador_antes = any(m.end() <= marca_en_linea.start() and marca_en_linea.start() - m.end() < 220
                              for m in _RE_MARCADOR_RELACIONADO.finditer(linea))
-        if marcador_antes or (len(anterior) < 60 and _RE_MARCADOR_RELACIONADO.search(anterior)):
+        # La línea de arriba cuenta si es solo el rótulo ("RELACIONADO", "Lea también:").
+        solo_rotulo = bool(_RE_MARCADOR_RELACIONADO.search(anterior)) and not _RE_MARCADOR_RELACIONADO.sub('', anterior).strip(' :.-|>»')
+        if marcador_antes or solo_rotulo:
             motivos.append('lea')
         elif _RE_VINETA_TITULAR.match(linea):
             motivos.append('vineta')
