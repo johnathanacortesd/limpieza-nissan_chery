@@ -768,3 +768,14 @@ class ExtractoMarcaTests(unittest.TestCase):
         self.assertIn("Tesla perdió", ex)
         self.assertFalse(es_delito("Resumen Económico de la Semana", ex))
         self.assertTrue(es_delito("Resumen Económico de la Semana", cuerpo))  # con el texto completo sí caía
+
+    def test_la_persona_de_la_marca_va_primero(self):
+        # Nota 62489841 (14 dic. 2026): la cita del vocero quedaba al final o se cortaba.
+        relleno = " ".join(f"Zeekr entregó el lote {i} de vehículos en Asia durante el año." for i in range(40))
+        cuerpo = (relleno + " «Para Colombia, esto significa respaldo real», señaló José Luis Porras, "
+                  "Brand Manager de Zeekr en Colombia. " + relleno)
+        ex = R["extracto_marca"](cuerpo, "Zeekr", R["preparar_voceros"]())
+        self.assertIn("José Luis Porras", ex[:300])
+        self.assertTrue(detecta_vocero("zeekr", "", ex))
+        # Sin voceros no hay prioridad: la cita queda fuera del tope de caracteres.
+        self.assertNotIn("José Luis Porras", R["extracto_marca"](cuerpo, "Zeekr"))
