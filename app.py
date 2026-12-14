@@ -2,7 +2,6 @@ import streamlit as st
 import pandas as pd
 from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, PatternFill
-from openpyxl.comments import Comment
 from excel_io import load_dossier_workbook
 import datetime
 import io
@@ -1956,7 +1955,7 @@ def to_excel(df):
         ws.cell(row=1, column=i).font = font_header
 
     # Tono en naranja claro = posible contenido relacionado (ver
-    # marcar_contenido_relacionado); el comentario de la celda dice el motivo.
+    # marcar_contenido_relacionado). Sin comentario: solo el color (2026-12-14).
     fill_relacionado = PatternFill(fill_type='solid', start_color='F8CBAD', end_color='F8CBAD')
     col_tono = cols.index('Tono') + 1 if 'Tono' in cols else None
     motivos = df[COL_RELACIONADO] if COL_RELACIONADO in df.columns else pd.Series('', index=df.index)
@@ -1998,7 +1997,6 @@ def to_excel(df):
         if col_tono and isinstance(motivo, str) and motivo:
             celda = ws.cell(row=cur_row, column=col_tono)
             celda.fill = fill_relacionado
-            celda.comment = Comment(f'Posible contenido relacionado: {motivo}.', 'Procesador')
 
         # Aplicar formatos numéricos, de fecha y estilos específicos de celda sin alterar el valor nativo
         for ci, col_name in enumerate(cols, start=1):
@@ -2032,6 +2030,15 @@ def to_excel(df):
             ws.column_dimensions[letter].width = 15
         else:
             ws.column_dimensions[letter].width = 20
+
+    # Alineación (regla del usuario, 2026-12-14): todo centrado en vertical y a
+    # la izquierda; las tres primeras columnas (ID Noticia, Fecha, Hora),
+    # centradas también en horizontal. Incluye el encabezado.
+    align_centro = Alignment(horizontal='center', vertical='center')
+    align_izq_medio = Alignment(horizontal='left', vertical='center')
+    for fila in ws.iter_rows(min_row=1, max_row=ws.max_row, max_col=len(cols)):
+        for cell in fila:
+            cell.alignment = align_centro if cell.column <= 3 else align_izq_medio
 
     out_buf = io.BytesIO()
     wb.save(out_buf)
