@@ -1021,6 +1021,11 @@ def classify_with_pkl(df, sentiment_pipeline, topic_pipeline, final_topic_map, p
 # reemplazan lo que dio el modelo PKL. Orden de prioridad:
 #   0. Menciones - Empresa Kia y la nota nombra el "Kia Center" (arena de
 #      Orlando) -> Tono "No aplica", Tema "Kia Center", Subtema "-".
+#   0a. Vocero de la marca de la fila que participa en la nota (habla o
+#      aparece con su cargo, ver vocero_participa) -> Proyecciones - Balances,
+#      aunque la nota hable de un sorteo, accidente o delito: sí aplica (regla
+#      del 2026-12-20). Un programa propio de la marca ("Ford Academy")
+#      también hace que aplique. Juan Carlos López va antes (regla 3).
 #   0b. Calificación alta de seguridad (Latin/Euro NCAP, IIHS: 4-5 estrellas)
 #        -> Tono "Positivo", Tema "Human", Subtema "Premios y Reconocimientos".
 #   1. Accidente (de tránsito, choque, volcamiento, atropello, incendio,
@@ -1913,6 +1918,45 @@ SUBTEMA_ACTIVACIONES = 'Activaciones locales de marca'
 _SUBTEMAS_A_ACTIVACIONES_NISSAN_RADIO = {'Deportes', 'Mención', 'Influencers - Aliados'}
 
 
+# Vocero que PARTICIPA en la nota (regla del 2026-12-20): aparece con su cargo
+# en la marca ("Pablo Ortiz, Gerente Nacional de Posventa de Ford Colombia") o
+# un vocero conocido habla ("dijo", "explicó", "según"...) cerca de su nombre.
+# "La compañía dirigida por Elon Musk" o "los planes de Elon Musk" no cuentan.
+_RE_VERBO_DECIR = re.compile(
+    r'\b(?:dijo|dice|afirmo|afirma|explico|explica|senalo|senala|aseguro|asegura|comento|comenta|indico|indica'
+    r'|declaro|declara|anuncio|anuncia|hablo|habla|sostuvo|destaco|destaca|agrego|agrega|manifesto|expreso'
+    r'|resalto|precis[oa]|detall[oa]|reconocio|advirtio|subrayo|enfatizo|concluyo|segun|entrevista|conversamos'
+    r'|en dialogo con|presento|presenta|lidero|encabezo)\b')
+
+
+def vocero_participa(marca, titulo, resumen, voceros=None) -> bool:
+    marca_p = _texto_plano(marca)
+    if not marca_p or not detecta_vocero(marca_p, titulo, resumen, voceros):
+        return False
+    texto = _texto_plano(titulo) + ' . ' + _texto_plano(resumen)
+    if _regex_solo_marca(marca_p).search(texto) and (_regex_marca(marca_p).search(texto)
+                                                     or _nombres_con_cargo(marca_p, titulo, resumen)):
+        return True
+    voceros = voceros if voceros is not None else preparar_voceros()
+    for patron in voceros.get(marca_p, []):
+        for m in patron.finditer(texto):
+            if _RE_VERBO_DECIR.search(texto[max(0, m.start() - 120):m.end() + 120]):
+                return True
+    return False
+
+
+# Programas propios de una marca (regla del 2026-12-20): "Ford Academy",
+# "Kia Academy", "Academia Renault"... La nota sí es de la marca.
+def menciona_programa_marca(marca, titulo, resumen) -> bool:
+    patron = _regex_mencion_marca(str(marca or ''))
+    if patron is None:
+        return False
+    nombres = patron.pattern[len(r'\b(?:'):-len(r')\b')]
+    programa = re.compile(r'\b(?:(?:' + nombres + r') (?:academy|academia|school|escuela|fundacion|foundation)'
+                          r'|(?:academia|escuela|fundacion) (?:de |del )?(?:' + nombres + r'))\b')
+    return bool(programa.search(_texto_plano(titulo) + ' . ' + _texto_plano(resumen)))
+
+
 # ── Comparaciones entre marcas ───────────────────────────────────────────────
 # Regla del usuario (2026-12-14): "Hyundai Ioniq 5 supera en maletero a
 # Nissan Ariya" es Positivo para Hyundai (la que gana) y Neutro para Nissan
@@ -2040,8 +2084,24 @@ def aplicar_reglas_tono_tema(df, final_topic_map=None, voceros_extra=None, descu
                        and posible_contenido_relacionado(titulo, cuerpo, marca) is not None)
         tema_otro = tema_no_es_la_marca(marca, titulo, resumen)
 
+        jcl = menciona_juan_carlos_lopez(titulo, resumen, fila.get('Autor - Conductor', ''))
+
         if marca == 'kia' and menciona_kia_center(titulo, resumen):
             valores = ('No aplica', TEMA_KIA_CENTER, '-')
+        elif jcl and marca in _MARCAS_JCL_NO_APLICA:
+            valores = ('No aplica', 'Juan Carlos López', '-')
+        elif jcl and marca in _MARCAS_JCL_POSITIVO:
+            valores = ('Positivo', 'Indefinido', 'Proyecciones - Balances')
+        # Si un vocero de la marca participa en la nota (habla o aparece con su
+        # cargo), la nota sí aplica aunque trate de un sorteo, un accidente o un
+        # delito (regla del 2026-12-20: "Pablo Ortiz, Gerente Nacional de
+        # Posventa de Ford Colombia" quedaba en No aplica / Sorteos).
+        elif vocero_participa(marca, titulo, resumen, voceros):
+            valores = (fila.get('Tono'), tema_voceros, SUBTEMA_VOCEROS)
+        # Un programa propio de la marca ("Ford Academy") también hace que aplique:
+        # no se usan las reglas de No aplica y queda lo del modelo.
+        elif menciona_programa_marca(marca, titulo, resumen):
+            valores = None
         elif tema_otro:
             valores = ('No aplica', tema_otro, '-')
         elif es_premio_seguridad(titulo, resumen):
@@ -2052,18 +2112,9 @@ def aplicar_reglas_tono_tema(df, final_topic_map=None, voceros_extra=None, descu
             valores = ('No aplica', 'Orden público', '-')
         elif es_sorteo(titulo, resumen):
             valores = ('No aplica', TEMA_SORTEOS, '-')
-        elif menciona_juan_carlos_lopez(titulo, resumen, fila.get('Autor - Conductor', '')):
-            if marca in _MARCAS_JCL_NO_APLICA:
-                valores = ('No aplica', 'Juan Carlos López', '-')
-            elif marca in _MARCAS_JCL_POSITIVO:
-                valores = ('Positivo', 'Indefinido', 'Proyecciones - Balances')
-            elif detecta_vocero(marca, titulo, resumen, voceros):
-                valores = (fila.get('Tono'), tema_voceros, SUBTEMA_VOCEROS)
-            else:
-                valores = None
-        elif marca == 'chery' and chery_sin_mencion(titulo, resumen):
+        elif marca == 'chery' and not jcl and chery_sin_mencion(titulo, resumen):
             valores = ('No aplica', TEMA_CHERY_SIN_MENCION, '-')
-        elif marca == 'nissan' and tema_nissan_sin_mencion(titulo, resumen):
+        elif marca == 'nissan' and not jcl and tema_nissan_sin_mencion(titulo, resumen):
             valores = ('No aplica', tema_nissan_sin_mencion(titulo, resumen), '-')
         elif detecta_vocero(marca, titulo, resumen, voceros):
             valores = (fila.get('Tono'), tema_voceros, SUBTEMA_VOCEROS)
@@ -2231,23 +2282,84 @@ st.markdown("""
     <div class="card-title">Cómo usar esta herramienta</div>
     <div class="step">
         <div class="step-num">1</div>
-        <div class="step-text">Asegúrate de que <strong>pipeline_sentimiento.pkl</strong> y
-        <strong>pipeline_tema.pkl</strong> estén en la raíz del repositorio, y que las 4 URLs de
-        Google Sheets (Regiones, Internet, Menciones, Mapa_Temas) estén configuradas en
-        <strong>Secrets</strong>.</div>
+        <div class="step-text">Sube el dossier de la <strong>Marca</strong>, el de la
+        <strong>Competencia</strong> o los dos (.xlsx exportados de la plataforma). Cada uno se
+        procesa por separado y da su propio Excel.</div>
     </div>
     <div class="step">
         <div class="step-num">2</div>
-        <div class="step-text">Sube uno o dos dossiers. Si subes dos, cada uno
-        se procesa de forma independiente y obtienes un archivo descargable por separado.</div>
+        <div class="step-text">Haz clic en <strong>▶ Procesar</strong>. Al terminar verás cuántas
+        filas quedaron, cuántas son duplicadas y cuántas tienen el Tono en naranja.</div>
     </div>
     <div class="step">
         <div class="step-num">3</div>
-        <div class="step-text">Haz clic en <strong>Iniciar proceso</strong>.
-        Los botones de descarga aparecerán al finalizar.</div>
+        <div class="step-text">Descarga el Excel y revisa primero las celdas de <strong>Tono en
+        naranja</strong> (posible contenido relacionado) y las notas en <strong>No aplica</strong>.</div>
     </div>
 </div>
 """, unsafe_allow_html=True)
+
+with st.expander("⚙️  Qué hace la app con cada dossier"):
+    st.markdown("""
+    1. **Normaliza** fechas, medios, región, tipo de medio, links, CPE y audiencia.
+    2. **Una fila por marca:** si una nota trae varias marcas en Menciones, sale una fila
+       para cada una, con la marca ya limpia ("JMC - Corrección" → JMC, "General Motors" → Chevrolet).
+    3. **Resumen por marca:** el Resumen - Aclaracion de cada fila son las frases del texto
+       completo (CuerpoEs) que nombran su marca, con la frase de antes y la de después. Si
+       habla un vocero de la marca, su frase va primero. Si el texto es corto o no nombra la
+       marca, queda completo; si la nota no trae texto, se usa el título. Ninguna fila queda
+       sin resumen.
+    4. **Duplicadas:** marca como *Duplicada* las notas repetidas de la misma marca.
+    5. **Tono y Subtema** con el modelo entrenado, analizando el título y ese resumen.
+    6. **Reglas que corrigen al modelo:**
+       - **No aplica / Accidentes:** choques, volcamientos, atropellos, incendios,
+         inundaciones, socavones.
+       - **No aplica / Orden público:** robos, hurtos, capturas, agresiones, homicidios,
+         ataques, carros bomba.
+       - **No aplica / Sorteos**, **Kia Center** (la arena de Orlando) y **Juan Carlos López**.
+       - **No aplica** cuando la mención no es de la marca: Chery sin nombrar a Chery
+         (Changan/Deepal), Nissan sin nombrar a Nissan (José Clopatofsky, New Holland,
+         Grupo Vardí, Sedanes), MG como miligramos o Mayor General, "volvó" por Volvo,
+         Nikola Tesla.
+       - **Proyecciones - Balances** solo si habla un vocero de la marca de la fila (por
+         nombre o por cargo); si no, la nota toma el siguiente tema del modelo. Si el vocero
+         participa en la nota (habla o aparece con su cargo), la nota **sí aplica** aunque
+         trate de un sorteo, un accidente o un delito. Lo mismo con un programa propio de la
+         marca, como **Ford Academy**.
+       - **Positivo / Premios y Reconocimientos:** Latin NCAP, Euro NCAP o IIHS con 4 o 5 estrellas.
+       - **Comparaciones:** "Hyundai Ioniq 5 supera a Nissan Ariya" → Positivo para la que
+         gana, Neutro para la que pierde.
+       - **Nissan en radio** (segmentos con los oyentes) → Positivo / Activaciones locales de marca.
+    7. **Excel de salida:** todo centrado en vertical y a la izquierda; ID Noticia, Fecha y
+       Hora, centradas.
+    """)
+
+with st.expander("🟧  Por qué algunas celdas de Tono salen en naranja"):
+    st.markdown("""
+    La celda **Tono** se pinta de naranja cuando la marca de la fila **solo aparece en
+    contenido de otra noticia**. Es un aviso para revisar si es *contenido relacionado*: la
+    clasificación no cambia y la celda no lleva comentario.
+
+    Se pinta en dos casos:
+
+    1. **"Lea también" o contenido relacionado:** la marca va después de rótulos como "Lea
+       también", "Relacionado", "Le puede interesar", "Vea también", "Otras noticias" o
+       "Valora te recomienda", en la misma línea o con el rótulo solo en la línea de arriba.
+       *Ejemplo:* "RELACIONADO. Denuncian robo a un Tesla en La Macarena…" dentro de una nota
+       sobre un robo a un banco.
+    2. **Robapantalla de otra nota:** un titular de otra noticia metido en medio del texto
+       (10 palabras o más, sin punto final y sin viñeta).
+       *Ejemplo:* "Tesla rebaja el precio de sus carros en Colombia…" dentro de una nota sobre
+       la prima navideña.
+
+    **Nunca se pintan:** notas con la marca en el título, notas de radio y televisión,
+    boletines de titulares (aunque la marca salga en una viñeta), pies de foto cortos
+    ("Kia Seltos 1.6 T-GDi 180 CV Drive, prueba") ni notas donde la marca aparece al menos
+    una vez fuera de esos casos.
+
+    Además, una nota en naranja no se manda a Accidentes ni a Orden público: el accidente o
+    el delito son de la otra noticia.
+    """)
 
 with st.expander("📋  Ver estructura requerida para la configuración en Google Sheets"):
     st.markdown("""
