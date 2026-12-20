@@ -2277,170 +2277,183 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-st.markdown("""
-<div class="card">
-    <div class="card-title">Cómo usar esta herramienta</div>
-    <div class="step">
-        <div class="step-num">1</div>
-        <div class="step-text">Sube el dossier de la <strong>Marca</strong>, el de la
-        <strong>Competencia</strong> o los dos (.xlsx exportados de la plataforma). Cada uno se
-        procesa por separado y da su propio Excel.</div>
-    </div>
-    <div class="step">
-        <div class="step-num">2</div>
-        <div class="step-text">Haz clic en <strong>▶ Procesar</strong>. Al terminar verás cuántas
-        filas quedaron, cuántas son duplicadas y cuántas tienen el Tono en naranja.</div>
-    </div>
-    <div class="step">
-        <div class="step-num">3</div>
-        <div class="step-text">Descarga el Excel y revisa primero las celdas de <strong>Tono en
-        naranja</strong> (posible contenido relacionado) y las notas en <strong>No aplica</strong>.</div>
-    </div>
-</div>
-""", unsafe_allow_html=True)
+# Diseño en dos columnas (2026-12-20): a la izquierda los pasos, la carga y el
+# botón; a la derecha la guía en pestañas (qué hace la app, Tono en naranja y
+# configuración), para aprovechar el ancho y evitar el scroll. En pantallas
+# angostas Streamlit apila las columnas.
+col_main, col_info = st.columns([3, 2], gap="large")
 
-with st.expander("⚙️  Qué hace la app con cada dossier"):
+with col_main:
     st.markdown("""
-    1. **Normaliza** fechas, medios, región, tipo de medio, links, CPE y audiencia.
-    2. **Una fila por marca:** si una nota trae varias marcas en Menciones, sale una fila
-       para cada una, con la marca ya limpia ("JMC - Corrección" → JMC, "General Motors" → Chevrolet).
-    3. **Resumen por marca:** el Resumen - Aclaracion de cada fila son las frases del texto
-       completo (CuerpoEs) que nombran su marca, con la frase de antes y la de después. Si
-       habla un vocero de la marca, su frase va primero. Si el texto es corto o no nombra la
-       marca, queda completo; si la nota no trae texto, se usa el título. Ninguna fila queda
-       sin resumen.
-    4. **Duplicadas:** marca como *Duplicada* las notas repetidas de la misma marca.
-    5. **Tono y Subtema** con el modelo entrenado, analizando el título y ese resumen.
-    6. **Reglas que corrigen al modelo:**
-       - **No aplica / Accidentes:** choques, volcamientos, atropellos, incendios,
-         inundaciones, socavones.
-       - **No aplica / Orden público:** robos, hurtos, capturas, agresiones, homicidios,
-         ataques, carros bomba.
-       - **No aplica / Sorteos**, **Kia Center** (la arena de Orlando) y **Juan Carlos López**.
-       - **No aplica** cuando la mención no es de la marca: Chery sin nombrar a Chery
-         (Changan/Deepal), Nissan sin nombrar a Nissan (José Clopatofsky, New Holland,
-         Grupo Vardí, Sedanes), MG como miligramos o Mayor General, "volvó" por Volvo,
-         Nikola Tesla.
-       - **Proyecciones - Balances** solo si habla un vocero de la marca de la fila (por
-         nombre o por cargo); si no, la nota toma el siguiente tema del modelo. Si el vocero
-         participa en la nota (habla o aparece con su cargo), la nota **sí aplica** aunque
-         trate de un sorteo, un accidente o un delito. Lo mismo con un programa propio de la
-         marca, como **Ford Academy**.
-       - **Positivo / Premios y Reconocimientos:** Latin NCAP, Euro NCAP o IIHS con 4 o 5 estrellas.
-       - **Comparaciones:** "Hyundai Ioniq 5 supera a Nissan Ariya" → Positivo para la que
-         gana, Neutro para la que pierde.
-       - **Nissan en radio** (segmentos con los oyentes) → Positivo / Activaciones locales de marca.
-    7. **Excel de salida:** todo centrado en vertical y a la izquierda; ID Noticia, Fecha y
-       Hora, centradas.
-    """)
+    <div class="card">
+        <div class="card-title">Cómo usar esta herramienta</div>
+        <div class="step">
+            <div class="step-num">1</div>
+            <div class="step-text">Sube el dossier de la <strong>Marca</strong>, el de la
+            <strong>Competencia</strong> o los dos (.xlsx exportados de la plataforma). Cada uno se
+            procesa por separado y da su propio Excel.</div>
+        </div>
+        <div class="step">
+            <div class="step-num">2</div>
+            <div class="step-text">Haz clic en <strong>▶ Procesar</strong>. Al terminar verás cuántas
+            filas quedaron, cuántas son duplicadas y cuántas tienen el Tono en naranja.</div>
+        </div>
+        <div class="step">
+            <div class="step-num">3</div>
+            <div class="step-text">Descarga el Excel y revisa primero las celdas de <strong>Tono en
+            naranja</strong> (posible contenido relacionado) y las notas en <strong>No aplica</strong>.</div>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
 
-with st.expander("🟧  Por qué algunas celdas de Tono salen en naranja"):
-    st.markdown("""
-    La celda **Tono** se pinta de naranja cuando la marca de la fila **solo aparece en
-    contenido de otra noticia**. Es un aviso para revisar si es *contenido relacionado*: la
-    clasificación no cambia y la celda no lleva comentario.
 
-    Se pinta en dos casos:
+    # Uploaders
+    st.markdown('<div class="card-title">Carga de Dossiers</div>', unsafe_allow_html=True)
 
-    1. **"Lea también" o contenido relacionado:** la marca va después de rótulos como "Lea
-       también", "Relacionado", "Le puede interesar", "Vea también", "Otras noticias" o
-       "Valora te recomienda", en la misma línea o con el rótulo solo en la línea de arriba.
-       *Ejemplo:* "RELACIONADO. Denuncian robo a un Tesla en La Macarena…" dentro de una nota
-       sobre un robo a un banco.
-    2. **Robapantalla de otra nota:** un titular de otra noticia metido en medio del texto
-       (10 palabras o más, sin punto final y sin viñeta).
-       *Ejemplo:* "Tesla rebaja el precio de sus carros en Colombia…" dentro de una nota sobre
-       la prima navideña.
+    col_up1, col_up2 = st.columns(2)
 
-    **Nunca se pintan:** notas con la marca en el título, notas de radio y televisión,
-    boletines de titulares (aunque la marca salga en una viñeta), pies de foto cortos
-    ("Kia Seltos 1.6 T-GDi 180 CV Drive, prueba") ni notas donde la marca aparece al menos
-    una vez fuera de esos casos.
+    with col_up1:
+        st.markdown("**Dossier 1 · Marca**")
+        file_1 = st.file_uploader(
+            "Dossier Marca",
+            type=["xlsx"],
+            accept_multiple_files=False,
+            label_visibility="collapsed",
+            key="uploader_1",
+        )
+        if file_1:
+            st.markdown(
+                f'<div class="file-status ok">✓ {file_1.name}</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                '<div class="file-status missing">⚠ Sin archivo</div>',
+                unsafe_allow_html=True,
+            )
 
-    Además, una nota en naranja no se manda a Accidentes ni a Orden público: el accidente o
-    el delito son de la otra noticia.
-    """)
+    with col_up2:
+        st.markdown("**Dossier 2 · Competencia** *(opcional)*")
+        file_2 = st.file_uploader(
+            "Dossier Competencia",
+            type=["xlsx"],
+            accept_multiple_files=False,
+            label_visibility="collapsed",
+            key="uploader_2",
+        )
+        if file_2:
+            st.markdown(
+                f'<div class="file-status ok">✓ {file_2.name}</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                '<div class="file-status missing">⚠ Sin archivo</div>',
+                unsafe_allow_html=True,
+            )
 
-with st.expander("📋  Ver estructura requerida para la configuración en Google Sheets"):
-    st.markdown("""
-    La configuración ya **no** se lee desde `Configuracion.xlsx`, sino desde 4 hojas de
-    Google Sheets publicadas como CSV. Cada URL se guarda en Secrets con estas claves:
 
-    | Clave en Secrets | Hoja equivalente | Columna A | Columna B |
-    |---|---|---|---|
-    | `REGIONES_CSV_URL` | `Regiones` | Medio | Región |
-    | `INTERNET_CSV_URL` | `Internet` | Medio Original | Medio Mapeado |
-    | `MENCIONES_CSV_URL` | `Menciones` | Mención Original | Mención Mapeada |
-    | `MAPA_TEMAS_CSV_URL` | `Mapa_Temas` | Temas Generales - Tema | Tema |
-    | `VOCEROS_CSV_URL` *(opcional)* | `Voceros` | Marca | Nombre del vocero |
+    files_loaded = [(file_1, "Marca", "result_1"), (file_2, "Competencia", "result_2")]
+    files_loaded = [(f, lbl, key) for f, lbl, key in files_loaded if f is not None]
+    n_files = len(files_loaded)
 
-    La hoja `Voceros` es opcional: suma nombres de CEOs, gerentes y voceros por marca
-    (además de los fijos en el código) para marcar sus notas en **Proyecciones - Balances**.
-
-    Para publicar cada hoja: **Archivo > Compartir > Publicar en la web**, eliges la hoja
-    específica, formato **CSV**, y copias la URL resultante (tipo
-    `.../pub?gid=XXXX&single=true&output=csv`) en `.streamlit/secrets.toml` o en la sección
-    Secrets de Streamlit Cloud.
-    """)
-
-st.markdown("<br>", unsafe_allow_html=True)
-
-# Uploaders
-st.markdown('<div class="card-title">Carga de Dossiers</div>', unsafe_allow_html=True)
-
-col_up1, col_up2 = st.columns(2)
-
-with col_up1:
-    st.markdown("**Dossier 1 · Marca**")
-    file_1 = st.file_uploader(
-        "Dossier Marca",
-        type=["xlsx"],
-        accept_multiple_files=False,
-        label_visibility="collapsed",
-        key="uploader_1",
+    start_clicked = st.button(
+        f"▶  Procesar {n_files} dossier{'s' if n_files != 1 else ''}",
+        disabled=n_files == 0,
+        type="primary",
     )
-    if file_1:
-        st.markdown(
-            f'<div class="file-status ok">✓ {file_1.name}</div>',
-            unsafe_allow_html=True,
-        )
-    else:
-        st.markdown(
-            '<div class="file-status missing">⚠ Sin archivo</div>',
-            unsafe_allow_html=True,
-        )
 
-with col_up2:
-    st.markdown("**Dossier 2 · Competencia** *(opcional)*")
-    file_2 = st.file_uploader(
-        "Dossier Competencia",
-        type=["xlsx"],
-        accept_multiple_files=False,
-        label_visibility="collapsed",
-        key="uploader_2",
-    )
-    if file_2:
-        st.markdown(
-            f'<div class="file-status ok">✓ {file_2.name}</div>',
-            unsafe_allow_html=True,
-        )
-    else:
-        st.markdown(
-            '<div class="file-status missing">⚠ Sin archivo</div>',
-            unsafe_allow_html=True,
-        )
 
-st.markdown("<br>", unsafe_allow_html=True)
+with col_info:
+    st.markdown('<div class="card-title">Guía</div>', unsafe_allow_html=True)
+    tab_hace, tab_naranja, tab_config = st.tabs(["⚙️ Qué hace", "🟧 Tono en naranja", "📋 Configuración"])
+    with tab_hace:
+        with st.container(height=520, border=False):
+            st.markdown("""
+            1. **Normaliza** fechas, medios, región, tipo de medio, links, CPE y audiencia.
+            2. **Una fila por marca:** si una nota trae varias marcas en Menciones, sale una fila
+               para cada una, con la marca ya limpia ("JMC - Corrección" → JMC, "General Motors" → Chevrolet).
+            3. **Resumen por marca:** el Resumen - Aclaracion de cada fila son las frases del texto
+               completo (CuerpoEs) que nombran su marca, con la frase de antes y la de después. Si
+               habla un vocero de la marca, su frase va primero. Si el texto es corto o no nombra la
+               marca, queda completo; si la nota no trae texto, se usa el título. Ninguna fila queda
+               sin resumen.
+            4. **Duplicadas:** marca como *Duplicada* las notas repetidas de la misma marca.
+            5. **Tono y Subtema** con el modelo entrenado, analizando el título y ese resumen.
+            6. **Reglas que corrigen al modelo:**
+               - **No aplica / Accidentes:** choques, volcamientos, atropellos, incendios,
+                 inundaciones, socavones.
+               - **No aplica / Orden público:** robos, hurtos, capturas, agresiones, homicidios,
+                 ataques, carros bomba.
+               - **No aplica / Sorteos**, **Kia Center** (la arena de Orlando) y **Juan Carlos López**.
+               - **No aplica** cuando la mención no es de la marca: Chery sin nombrar a Chery
+                 (Changan/Deepal), Nissan sin nombrar a Nissan (José Clopatofsky, New Holland,
+                 Grupo Vardí, Sedanes), MG como miligramos o Mayor General, "volvó" por Volvo,
+                 Nikola Tesla.
+               - **Proyecciones - Balances** solo si habla un vocero de la marca de la fila (por
+                 nombre o por cargo); si no, la nota toma el siguiente tema del modelo. Si el vocero
+                 participa en la nota (habla o aparece con su cargo), la nota **sí aplica** aunque
+                 trate de un sorteo, un accidente o un delito. Lo mismo con un programa propio de la
+                 marca, como **Ford Academy**.
+               - **Positivo / Premios y Reconocimientos:** Latin NCAP, Euro NCAP o IIHS con 4 o 5 estrellas.
+               - **Comparaciones:** "Hyundai Ioniq 5 supera a Nissan Ariya" → Positivo para la que
+                 gana, Neutro para la que pierde.
+               - **Nissan en radio** (segmentos con los oyentes) → Positivo / Activaciones locales de marca.
+            7. **Excel de salida:** todo centrado en vertical y a la izquierda; ID Noticia, Fecha y
+               Hora, centradas.
+            """)
 
-files_loaded = [(file_1, "Marca", "result_1"), (file_2, "Competencia", "result_2")]
-files_loaded = [(f, lbl, key) for f, lbl, key in files_loaded if f is not None]
-n_files = len(files_loaded)
+    with tab_naranja:
+        with st.container(height=520, border=False):
+            st.markdown("""
+            La celda **Tono** se pinta de naranja cuando la marca de la fila **solo aparece en
+            contenido de otra noticia**. Es un aviso para revisar si es *contenido relacionado*: la
+            clasificación no cambia y la celda no lleva comentario.
 
-start_clicked = st.button(
-    f"▶  Procesar {n_files} dossier{'s' if n_files != 1 else ''}",
-    disabled=n_files == 0,
-    type="primary",
-)
+            Se pinta en dos casos:
+
+            1. **"Lea también" o contenido relacionado:** la marca va después de rótulos como "Lea
+               también", "Relacionado", "Le puede interesar", "Vea también", "Otras noticias" o
+               "Valora te recomienda", en la misma línea o con el rótulo solo en la línea de arriba.
+               *Ejemplo:* "RELACIONADO. Denuncian robo a un Tesla en La Macarena…" dentro de una nota
+               sobre un robo a un banco.
+            2. **Robapantalla de otra nota:** un titular de otra noticia metido en medio del texto
+               (10 palabras o más, sin punto final y sin viñeta).
+               *Ejemplo:* "Tesla rebaja el precio de sus carros en Colombia…" dentro de una nota sobre
+               la prima navideña.
+
+            **Nunca se pintan:** notas con la marca en el título, notas de radio y televisión,
+            boletines de titulares (aunque la marca salga en una viñeta), pies de foto cortos
+            ("Kia Seltos 1.6 T-GDi 180 CV Drive, prueba") ni notas donde la marca aparece al menos
+            una vez fuera de esos casos.
+
+            Además, una nota en naranja no se manda a Accidentes ni a Orden público: el accidente o
+            el delito son de la otra noticia.
+            """)
+
+    with tab_config:
+        with st.container(height=520, border=False):
+            st.markdown("""
+            La configuración ya **no** se lee desde `Configuracion.xlsx`, sino desde 4 hojas de
+            Google Sheets publicadas como CSV. Cada URL se guarda en Secrets con estas claves:
+
+            | Clave en Secrets | Hoja equivalente | Columna A | Columna B |
+            |---|---|---|---|
+            | `REGIONES_CSV_URL` | `Regiones` | Medio | Región |
+            | `INTERNET_CSV_URL` | `Internet` | Medio Original | Medio Mapeado |
+            | `MENCIONES_CSV_URL` | `Menciones` | Mención Original | Mención Mapeada |
+            | `MAPA_TEMAS_CSV_URL` | `Mapa_Temas` | Temas Generales - Tema | Tema |
+            | `VOCEROS_CSV_URL` *(opcional)* | `Voceros` | Marca | Nombre del vocero |
+
+            La hoja `Voceros` es opcional: suma nombres de CEOs, gerentes y voceros por marca
+            (además de los fijos en el código) para marcar sus notas en **Proyecciones - Balances**.
+
+            Para publicar cada hoja: **Archivo > Compartir > Publicar en la web**, eliges la hoja
+            específica, formato **CSV**, y copias la URL resultante (tipo
+            `.../pub?gid=XXXX&single=true&output=csv`) en `.streamlit/secrets.toml` o en la sección
+            Secrets de Streamlit Cloud.
+            """)
+
 
 # Espacio reservado para descargas
 download_area = st.empty()
