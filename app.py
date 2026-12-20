@@ -33,7 +33,9 @@ st.markdown("""
     html, body, [class*="css"] { font-family: 'DM Sans', sans-serif; }
     .stApp { background-color: #F7F9F8; }
     #MainMenu, footer, header { visibility: hidden; }
-    .block-container { padding-top: 2rem; padding-bottom: 3rem; max-width: 1100px; }
+    .block-container { padding-top: 2rem; padding-bottom: 3rem; max-width: 1600px; padding-left: 2.5rem; padding-right: 2.5rem; }
+    [data-testid="stTabs"] code { white-space: normal; word-break: break-word; }
+    [data-testid="stTabs"] table { display: block; overflow-x: auto; }
 
     .app-header {
         background: linear-gradient(135deg, #0D4F3C 0%, #1A7A5E 60%, #22A37A 100%);
@@ -2281,7 +2283,7 @@ st.markdown("""
 # botón; a la derecha la guía en pestañas (qué hace la app, Tono en naranja y
 # configuración), para aprovechar el ancho y evitar el scroll. En pantallas
 # angostas Streamlit apila las columnas.
-col_main, col_info = st.columns([3, 2], gap="large")
+col_main, col_info = st.columns([1, 1], gap="large")
 
 with col_main:
     st.markdown("""
@@ -2437,13 +2439,16 @@ with col_info:
             La configuración ya **no** se lee desde `Configuracion.xlsx`, sino desde 4 hojas de
             Google Sheets publicadas como CSV. Cada URL se guarda en Secrets con estas claves:
 
-            | Clave en Secrets | Hoja equivalente | Columna A | Columna B |
-            |---|---|---|---|
-            | `REGIONES_CSV_URL` | `Regiones` | Medio | Región |
-            | `INTERNET_CSV_URL` | `Internet` | Medio Original | Medio Mapeado |
-            | `MENCIONES_CSV_URL` | `Menciones` | Mención Original | Mención Mapeada |
-            | `MAPA_TEMAS_CSV_URL` | `Mapa_Temas` | Temas Generales - Tema | Tema |
-            | `VOCEROS_CSV_URL` *(opcional)* | `Voceros` | Marca | Nombre del vocero |
+            - **Regiones** → `REGIONES_CSV_URL`  
+              Col. A: Medio · Col. B: Región
+            - **Internet** → `INTERNET_CSV_URL`  
+              Col. A: Medio Original · Col. B: Medio Mapeado
+            - **Menciones** → `MENCIONES_CSV_URL`  
+              Col. A: Mención Original · Col. B: Mención Mapeada
+            - **Mapa_Temas** → `MAPA_TEMAS_CSV_URL`  
+              Col. A: Temas Generales - Tema · Col. B: Tema
+            - **Voceros** *(opcional)* → `VOCEROS_CSV_URL`  
+              Col. A: Marca · Col. B: Nombre del vocero
 
             La hoja `Voceros` es opcional: suma nombres de CEOs, gerentes y voceros por marca
             (además de los fijos en el código) para marcar sus notas en **Proyecciones - Balances**.
