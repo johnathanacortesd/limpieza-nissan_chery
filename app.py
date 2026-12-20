@@ -2231,23 +2231,81 @@ st.markdown("""
     <div class="card-title">Cómo usar esta herramienta</div>
     <div class="step">
         <div class="step-num">1</div>
-        <div class="step-text">Asegúrate de que <strong>pipeline_sentimiento.pkl</strong> y
-        <strong>pipeline_tema.pkl</strong> estén en la raíz del repositorio, y que las 4 URLs de
-        Google Sheets (Regiones, Internet, Menciones, Mapa_Temas) estén configuradas en
-        <strong>Secrets</strong>.</div>
+        <div class="step-text">Sube el dossier de la <strong>Marca</strong>, el de la
+        <strong>Competencia</strong> o los dos (.xlsx exportados de la plataforma). Cada uno se
+        procesa por separado y da su propio Excel.</div>
     </div>
     <div class="step">
         <div class="step-num">2</div>
-        <div class="step-text">Sube uno o dos dossiers. Si subes dos, cada uno
-        se procesa de forma independiente y obtienes un archivo descargable por separado.</div>
+        <div class="step-text">Haz clic en <strong>▶ Procesar</strong>. Al terminar verás cuántas
+        filas quedaron, cuántas son duplicadas y cuántas tienen el Tono en naranja.</div>
     </div>
     <div class="step">
         <div class="step-num">3</div>
-        <div class="step-text">Haz clic en <strong>Iniciar proceso</strong>.
-        Los botones de descarga aparecerán al finalizar.</div>
+        <div class="step-text">Descarga el Excel y revisa primero las celdas de <strong>Tono en
+        naranja</strong> (posible contenido relacionado) y las notas en <strong>No aplica</strong>.</div>
     </div>
 </div>
 """, unsafe_allow_html=True)
+
+with st.expander("⚙️  Qué hace la app con cada dossier"):
+    st.markdown("""
+    1. **Normaliza** fechas, medios, región, tipo de medio, links, CPE y audiencia.
+    2. **Una fila por marca:** si una nota trae varias marcas en Menciones, sale una fila
+       para cada una, con la marca ya limpia ("JMC - Corrección" → JMC, "General Motors" → Chevrolet).
+    3. **Resumen por marca:** el Resumen - Aclaracion de cada fila son las frases del texto
+       completo (CuerpoEs) que nombran su marca, con la frase de antes y la de después. Si
+       habla un vocero de la marca, su frase va primero. Si el texto es corto o no nombra la
+       marca, queda completo; si la nota no trae texto, se usa el título. Ninguna fila queda
+       sin resumen.
+    4. **Duplicadas:** marca como *Duplicada* las notas repetidas de la misma marca.
+    5. **Tono y Subtema** con el modelo entrenado, analizando el título y ese resumen.
+    6. **Reglas que corrigen al modelo:**
+       - **No aplica / Accidentes:** choques, volcamientos, atropellos, incendios,
+         inundaciones, socavones.
+       - **No aplica / Orden público:** robos, hurtos, capturas, agresiones, homicidios,
+         ataques, carros bomba.
+       - **No aplica / Sorteos**, **Kia Center** (la arena de Orlando) y **Juan Carlos López**.
+       - **No aplica** cuando la mención no es de la marca: Chery sin nombrar a Chery
+         (Changan/Deepal), Nissan sin nombrar a Nissan (José Clopatofsky, New Holland,
+         Grupo Vardí, Sedanes), MG como miligramos o Mayor General, "volvó" por Volvo,
+         Nikola Tesla.
+       - **Proyecciones - Balances** solo si habla un vocero de la marca de la fila (por
+         nombre o por cargo); si no, la nota toma el siguiente tema del modelo.
+       - **Positivo / Premios y Reconocimientos:** Latin NCAP, Euro NCAP o IIHS con 4 o 5 estrellas.
+       - **Comparaciones:** "Hyundai Ioniq 5 supera a Nissan Ariya" → Positivo para la que
+         gana, Neutro para la que pierde.
+       - **Nissan en radio** (segmentos con los oyentes) → Positivo / Activaciones locales de marca.
+    7. **Excel de salida:** todo centrado en vertical y a la izquierda; ID Noticia, Fecha y
+       Hora, centradas.
+    """)
+
+with st.expander("🟧  Por qué algunas celdas de Tono salen en naranja"):
+    st.markdown("""
+    La celda **Tono** se pinta de naranja cuando la marca de la fila **solo aparece en
+    contenido de otra noticia**. Es un aviso para revisar si es *contenido relacionado*: la
+    clasificación no cambia y la celda no lleva comentario.
+
+    Se pinta en dos casos:
+
+    1. **"Lea también" o contenido relacionado:** la marca va después de rótulos como "Lea
+       también", "Relacionado", "Le puede interesar", "Vea también", "Otras noticias" o
+       "Valora te recomienda", en la misma línea o con el rótulo solo en la línea de arriba.
+       *Ejemplo:* "RELACIONADO. Denuncian robo a un Tesla en La Macarena…" dentro de una nota
+       sobre un robo a un banco.
+    2. **Robapantalla de otra nota:** un titular de otra noticia metido en medio del texto
+       (10 palabras o más, sin punto final y sin viñeta).
+       *Ejemplo:* "Tesla rebaja el precio de sus carros en Colombia…" dentro de una nota sobre
+       la prima navideña.
+
+    **Nunca se pintan:** notas con la marca en el título, notas de radio y televisión,
+    boletines de titulares (aunque la marca salga en una viñeta), pies de foto cortos
+    ("Kia Seltos 1.6 T-GDi 180 CV Drive, prueba") ni notas donde la marca aparece al menos
+    una vez fuera de esos casos.
+
+    Además, una nota en naranja no se manda a Accidentes ni a Orden público: el accidente o
+    el delito son de la otra noticia.
+    """)
 
 with st.expander("📋  Ver estructura requerida para la configuración en Google Sheets"):
     st.markdown("""
