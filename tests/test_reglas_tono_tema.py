@@ -223,15 +223,38 @@ class VocerosTests(unittest.TestCase):
             ("Chery", "Neutro", "Tecnológico", "Electrificación"),
         ])
 
-    def test_prioridades_accidente_y_juan_carlos_lopez_ganan(self):
+    def test_vocero_de_la_marca_gana_a_las_reglas_de_no_aplica(self):
+        # Regla del 2026-12-20: con vocero de la marca la nota sí aplica.
         out = aplicar(_df(
             {"Título": "Accidente en la vía", "Resumen - Aclaracion": "Habló Carlos Vargas."},
             {"Resumen - Aclaracion": "Juan Carlos López y el gerente general de Nissan hablaron."},
+            {"Título": "Accidente en la vía", "Resumen - Aclaracion": "Habló un testigo."},
         ))
         self.assertEqual(list(zip(out["Tono"], out["Tema"], out[SUB])), [
+            ("Neutro", "Indefinido", "Proyecciones - Balances"),
+            ("No aplica", "Juan Carlos López", "-"),  # Juan Carlos López va antes del vocero
             ("No aplica", "Accidentes", "-"),
-            ("No aplica", "Juan Carlos López", "-"),
         ])
+
+    def test_vocero_nombrado_de_pasada_no_cuenta(self):
+        res = ("Murió la conductora de un Tesla Model Y en El Poblado; el carro es de la compañía dirigida "
+               "por Elon Musk. El accidente ocurrió en la mañana y dejó un herido.")
+        out = aplicar(_df({"Título": "Grave accidente de un Tesla en Medellín", "Resumen - Aclaracion": res,
+                           "Menciones - Empresa": "Tesla"}))
+        self.assertEqual(out["Tema"].iloc[0], "Accidentes")
+
+    def test_sorteo_con_vocero_o_programa_de_la_marca_aplica(self):
+        res = ("Ford Colombia sorteará cupos del Ford Academy entre sus clientes y los ganadores participarán "
+               "en un concurso, explicó Pablo Ortiz, Gerente Nacional de Posventa de Ford Colombia.")
+        out = aplicar(_df({"Título": "Ford Academy abre inscripciones con sorteo de cupos",
+                           "Resumen - Aclaracion": res, "Menciones - Empresa": "Ford"}))
+        self.assertEqual(out[SUB].iloc[0], "Proyecciones - Balances")
+        out = aplicar(_df({"Título": "Ford Academy: sorteo de cupos para jóvenes mecánicos",
+                           "Resumen - Aclaracion": "Ford Academy sorteará 20 cupos; los ganadores se anuncian el lunes.",
+                           "Menciones - Empresa": "Ford"}))
+        self.assertNotEqual(out["Tono"].iloc[0], "No aplica")
+        out = aplicar(_df({"Título": "Sorteo del Baloto: resultados del sábado", "Menciones - Empresa": "Ford"}))
+        self.assertEqual(out["Tema"].iloc[0], "Sorteos")
 
 
 class DescubrirVocerosTests(unittest.TestCase):
